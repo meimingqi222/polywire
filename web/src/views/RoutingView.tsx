@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Plus, Trash2 } from "lucide-react"
 import { api } from "../api/client"
-import type { QueueStats, RoutingGroup } from "../api/types"
+import type { QueueStats, RoutingConfig, RoutingGroup } from "../api/types"
 import { ToolbarPortal } from "../components/ToolbarContext"
 
 interface Props {
@@ -18,6 +18,7 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
   const [maxConc, setMaxConc] = useState(0)
   const [maxQueue, setMaxQueue] = useState(100)
   const [timeoutMs, setTimeoutMs] = useState(30000)
+  const [routingCfg, setRoutingCfg] = useState<RoutingConfig | null>(null)
 
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -30,6 +31,10 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
       setTimeoutMs(concurrency.queueTimeoutMs)
     }
   }, [concurrency])
+
+  useEffect(() => {
+    api.getRoutingConfig().then(setRoutingCfg).catch(() => setRoutingCfg(null))
+  }, [])
 
   const addGroup = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -63,6 +68,32 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
   const removeGroup = async (id: string) => {
     try {
       await api.deleteRoutingGroup(id)
+      onChanged()
+    } catch (err) {
+      setMsg({ kind: "err", text: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const saveRouting = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!routingCfg) return
+    setSaving(true)
+    setMsg(null)
+    try {
+      const updated = await api.patchRoutingConfig(routingCfg)
+      setRoutingCfg(updated)
+      setMsg({ kind: "ok", text: "多账号路由与缓存亲和配置已热生效" })
+    } catch (err) {
+      setMsg({ kind: "err", text: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const updateGroup = async (g: RoutingGroup, patch: Partial<RoutingGroup>, label: string) => {
+    try {
+      await api.upsertRoutingGroup({ ...g, ...patch })
+      setMsg({ kind: "ok", text: `已更新「${g.alias}」${label}` })
       onChanged()
     } catch (err) {
       setMsg({ kind: "err", text: err instanceof Error ? err.message : String(err) })
@@ -106,6 +137,62 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
 
       <section className="section">
         <div className="section-header">
+          <h2 className="section-title">多账号缓存亲和与负载策略</h2>
+          <span className="section-note">默认配置已适合大多数场景：保持会话固定并优先使用剩余额度更多的账号</span>
+        </div>
+        {routingCfg ? (
+          <form className="form-group" onSubmit={saveRouting}>
+            <div className="form-row">
+              <div>
+                <span className="form-row-label">账号选择策略</span>
+                <span className="form-row-hint">推荐「智能省额度」；如需严格按比例分流再选「按比例轮询」</span>
+              </div>
+              <div className="form-row-control">
+                <select className="input" style={{ width: 190 }} value={routingCfg.strategy} onChange={(e) => setRoutingCfg({ ...routingCfg, strategy: e.target.value })}>
+                  <option value="quota">智能省额度（默认）</option>
+                  <option value="round-robin">按比例轮询</option>
+                  <option value="fill-first">先用满一个</option>
+                  <option value="least-used">最少使用优先</option>
+                </select>
+              </div>
+            </div>
+            <div className="form-row">
+              <div>
+                <span className="form-row-label">会话亲和模式</span>
+                <span className="form-row-hint">推荐使用「整段会话固定账号」，可减少换账号导致的缓存浪费</span>
+              </div>
+              <div className="form-row-control">
+                <select className="input" style={{ width: 190 }} value={routingCfg.affinity} onChange={(e) => setRoutingCfg({ ...routingCfg, affinity: e.target.value })}>
+                  <option value="session">整段会话固定账号（默认）</option>
+                  <option value="turn">每轮对话可换账号</option>
+                  <option value="auto">有缓存收益才固定</option>
+                  <option value="off">关闭会话固定</option>
+                </select>
+              </div>
+            </div>
+            <div className="form-row">
+              <span className="form-row-label">启用会话亲和</span>
+              <div className="form-row-control">
+                <input type="checkbox" checked={routingCfg.sessionAffinity} onChange={(e) => setRoutingCfg({ ...routingCfg, sessionAffinity: e.target.checked })} />
+              </div>
+            </div>
+            <div className="form-row">
+              <span className="form-row-label">会话固定时长（分钟）</span>
+              <div className="form-row-control">
+                <input type="number" min={1} className="input mono" style={{ width: 90 }} value={Math.round(routingCfg.sessionAffinityTtlMs / 60000)} onChange={(e) => setRoutingCfg({ ...routingCfg, sessionAffinityTtlMs: Math.max(1, Number(e.target.value)) * 60000 })} />
+              </div>
+            </div>
+            <div className="form-row" style={{ background: "var(--bg-subtle)", justifyContent: "flex-end", minHeight: 40 }}>
+              <button type="submit" className="btn btn-primary" disabled={saving}>应用路由配置</button>
+            </div>
+          </form>
+        ) : (
+          <div className="panel panel-pad">正在读取路由配置…</div>
+        )}
+      </section>
+
+      <section className="section">
+        <div className="section-header">
           <h2 className="section-title">虚拟模型别名</h2>
           <span className="section-note">调用别名时按顺序自动切换候选模型</span>
         </div>
@@ -146,6 +233,8 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
                   <th>别名</th>
                   <th>名称</th>
                   <th>候选模型故障转移链</th>
+                  <th>模型策略</th>
+                  <th>会话亲和</th>
                   <th className="right">操作</th>
                 </tr>
               </thead>
@@ -160,6 +249,21 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
                           <span key={`${g.id}-${idx}-${m}`} className="code-tag">{idx + 1}. {m}</span>
                         ))}
                       </div>
+                    </td>
+                    <td>
+                      <select className="input" style={{ width: 105, height: 28 }} value={g.strategy || "priority"} onChange={(e) => void updateGroup(g, { strategy: e.target.value }, "模型策略")}>
+                        <option value="priority">priority</option>
+                        <option value="round-robin">轮询</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select className="input" style={{ width: 105, height: 28 }} value={g.affinity || "inherit"} onChange={(e) => void updateGroup(g, { affinity: e.target.value === "inherit" ? "" : e.target.value }, "会话亲和")}>
+                        <option value="inherit">跟随全局</option>
+                        <option value="session">固定会话</option>
+                        <option value="turn">每轮换</option>
+                        <option value="auto">自动</option>
+                        <option value="off">关闭</option>
+                      </select>
                     </td>
                     <td className="right">
                       <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={() => removeGroup(g.id)}>

@@ -72,13 +72,15 @@ type DispatchMetric struct {
 // Engine is the core Fast/Slow Path request dispatcher with layered routing,
 // bounded concurrency queue, coalesced OAuth refresh, and failover.
 type Engine struct {
-	Store         *store.ConnectionStore
-	Bus           *pluginbus.Registry
-	Translator    *pipeline.Translator
-	Queue         *resilience.ConcurrencyQueue
-	Refresher     *auth.Refresher
-	RoutingGroups *store.RoutingGroupStore
-	OnComplete    func(DispatchMetric)
+	Store           *store.ConnectionStore
+	Bus             *pluginbus.Registry
+	Translator      *pipeline.Translator
+	Queue           *resilience.ConcurrencyQueue
+	Refresher       *auth.Refresher
+	RoutingGroups   *store.RoutingGroupStore
+	RoutingSettings *routing.SettingsStore
+	Affinity        *routing.AffinityStore
+	OnComplete      func(DispatchMetric)
 }
 
 func NewEngine(s *store.ConnectionStore, bus *pluginbus.Registry, tr *pipeline.Translator) *Engine {
@@ -86,11 +88,13 @@ func NewEngine(s *store.ConnectionStore, bus *pluginbus.Registry, tr *pipeline.T
 		tr = pipeline.NewDefaultTranslator(nil, nil)
 	}
 	return &Engine{
-		Store:      s,
-		Bus:        bus,
-		Translator: tr,
-		Queue:      resilience.NewConcurrencyQueue(resilience.QueueConfig{}),
-		Refresher:  auth.NewRefresher(s),
+		Store:           s,
+		Bus:             bus,
+		Translator:      tr,
+		Queue:           resilience.NewConcurrencyQueue(resilience.QueueConfig{}),
+		Refresher:       auth.NewRefresher(s),
+		RoutingSettings: routing.NewSettingsStore(""),
+		Affinity:        routing.NewAffinityStore(),
 	}
 }
 
@@ -159,14 +163,19 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 
 	// Expand virtual routing group alias if matched (e.g. "smart" -> ["claude-sonnet-4-6", "gpt-5.4"]).
 	var targets []routing.RouteTarget
+	var matchedGroup store.RoutingGroup
+	groupMatched := false
 	if e.RoutingGroups != nil {
-		if expanded := e.RoutingGroups.ResolveAlias(req.Model); len(expanded) > 0 {
+		if g, expanded, ok := e.RoutingGroups.ResolveAliasGroup(req.Model); ok && len(expanded) > 0 {
+			matchedGroup = g
+			groupMatched = true
 			type targetDedupKey struct {
 				connID, credID, upstreamModel, endpoint string
 			}
 			seenTarget := make(map[targetDedupKey]struct{})
-			for _, candidateModel := range expanded {
+			for candidateIdx, candidateModel := range expanded {
 				for _, t := range routing.BuildAndRankTargets(conns, e.Bus, candidateModel, req.SourceEndpoint, nowMs) {
+					t.GroupOrder = candidateIdx
 					dk := targetDedupKey{t.ConnectionID, t.CredentialID, t.UpstreamModelID, t.Endpoint}
 					if _, dup := seenTarget[dk]; dup {
 						continue
@@ -184,6 +193,44 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 		nr := e.buildNoRouteError(req, conns, nowMs)
 		e.emitMetric(startedAt, req, noRouteMetricTarget(req, nr), nr.httpStatus(), nr.Error(), nil, nil, false, 0, 0)
 		return nil, nr
+	}
+
+	cfg := routing.ApplyConnectionOverrides(e.RoutingSettings.Config(), targets, conns)
+	if groupMatched {
+		switch strings.ToLower(strings.TrimSpace(matchedGroup.Affinity)) {
+		case routing.AffinitySession, routing.AffinityTurn, routing.AffinityAuto, routing.AffinityOff:
+			cfg.Affinity = strings.ToLower(strings.TrimSpace(matchedGroup.Affinity))
+			cfg.SessionAffinity = cfg.Affinity != routing.AffinityOff
+		}
+	}
+	sessIDs := routing.ExtractSessionIDs(req.ForwardedHeaders, req.RawBody)
+	credLookup := make(map[string]store.ApiCredential)
+	for _, c := range conns {
+		for _, cred := range c.Credentials {
+			credLookup[routing.LaneAuthKey(c.ID, cred.ID)] = cred
+		}
+	}
+	scope := req.Model
+	if groupMatched {
+		scope = "group/" + matchedGroup.ID
+	}
+	plan := routing.PrepareTargets(targets, credLookup, cfg, e.Affinity, routing.AffinityInput{
+		SessionID:  sessIDs.PrimaryID,
+		FallbackID: sessIDs.FallbackID,
+		TurnKey:    sessIDs.TurnKey,
+		UserID:     req.UserID,
+		Scope:      scope,
+	})
+	targets = plan.Targets
+	affinityRebindNeeded := false
+	commitAffinity := func(target routing.RouteTarget) {
+		if !plan.AffinityOn || e.Affinity == nil {
+			return
+		}
+		authKey := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
+		if plan.BoundAuthKey == "" || !plan.BoundHit || plan.BoundAuthKey == authKey || affinityRebindNeeded {
+			e.Affinity.Set(plan.CacheKey, plan.SessionKey, authKey, scope, sessIDs.TurnKey, plan.SessionTtlMs)
+		}
 	}
 
 	triedTargets := make([]bool, len(targets))
@@ -290,9 +337,13 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 
 		if err == nil {
 			e.Store.MarkCredentialReady(conn.ID, cred.ID)
+			commitAffinity(target)
 			if !res.Stream {
 				releaseSlot()
-				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, translationMs)
+				if req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
+					e.bindResponseContinuation(req.UserID, responseIDFromBody(res.Body), target)
+				}
+				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, translationMs, plan.CacheKey)
 				return res, nil
 			}
 			// Streaming: bind releaseSlot + stream body cleanup to res.Close() (idempotent via sync.Once)
@@ -310,7 +361,41 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				var ttftMs int64
 				mw := &firstWriteObserver{w: w, start: startedAt, ttftMs: &ttftMs}
 				capWriter := &captureWriter{w: mw, max: captureLimit(req)}
-				werr := origWrite(capWriter, flusher)
+				watchAutoUsage := plan.AffinityOn && plan.AffinityMode == routing.AffinityAuto && plan.CacheKey != ""
+				watchResponseID := req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300
+				upstreamWriter := io.Writer(capWriter)
+				var scanWriter *sseScanWriter
+				streamResponseID := ""
+				if watchAutoUsage || watchResponseID {
+					lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
+					scanWriter = &sseScanWriter{
+						w:      capWriter,
+						parser: sse.NewParser(),
+						onFrame: func(frame wire.SSEFrame) {
+							if watchResponseID && streamResponseID == "" {
+								if id := responseIDFromBody(frame.Data); id != "" {
+									streamResponseID = id
+									e.bindResponseContinuation(req.UserID, id, target)
+								}
+							}
+							if watchAutoUsage {
+								var usage DispatchMetric
+								applyUsageFromJSON(frame.Data, &usage)
+								if usage.CacheReadTokens > 0 {
+									e.Affinity.NoteCacheRead(plan.CacheKey, lane, int64(usage.CacheReadTokens))
+								}
+							}
+						},
+					}
+					upstreamWriter = scanWriter
+				}
+				werr := origWrite(upstreamWriter, flusher)
+				if scanWriter != nil {
+					scanWriter.Flush()
+					if watchResponseID && streamResponseID != "" {
+						e.bindResponseContinuation(req.UserID, streamResponseID, target)
+					}
+				}
 				errMsg := ""
 				if werr != nil {
 					if errors.Is(werr, context.Canceled) && res.StatusCode >= 200 && res.StatusCode < 300 {
@@ -320,7 +405,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 						errMsg = werr.Error()
 					}
 				}
-				e.emitMetric(startedAt, req, target, res.StatusCode, errMsg, capWriter.buf.Bytes(), res.Headers, capWriter.truncated, ttftMs, translationMs)
+				e.emitMetric(startedAt, req, target, res.StatusCode, errMsg, capWriter.buf.Bytes(), res.Headers, capWriter.truncated, ttftMs, translationMs, plan.CacheKey)
 				return werr
 			}
 			return res, nil
@@ -336,7 +421,13 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			return nil, err
 		}
 		// Semantic incompatibility MUST NOT cool down a healthy upstream credential.
+		// It may still rebind this conversation: otherwise a cache-affined but
+		// incapable lane would reject the same payload shape on every turn.
 		if wire.IsPayloadUnsupported(err) {
+			lane := routing.LaneAuthKey(conn.ID, cred.ID)
+			if plan.BoundAuthKey == lane {
+				affinityRebindNeeded = true
+			}
 			continue
 		}
 		var upErr *pluginbus.UpstreamError
@@ -346,6 +437,11 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				detail = fmt.Sprintf("upstream returned HTTP %d", upErr.StatusCode)
 			}
 			if upErr.StatusCode == http.StatusTooManyRequests {
+				lane := routing.LaneAuthKey(conn.ID, cred.ID)
+				e.Affinity.InvalidateAuth(lane)
+				if plan.BoundAuthKey == lane {
+					affinityRebindNeeded = true
+				}
 				cooldownMs := int64(defaultCooldown429Ms)
 				if upErr.RetryAfterMs > 0 {
 					cooldownMs = upErr.RetryAfterMs
@@ -354,10 +450,20 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				continue
 			}
 			if upErr.StatusCode >= 500 {
+				lane := routing.LaneAuthKey(conn.ID, cred.ID)
+				e.Affinity.InvalidateAuth(lane)
+				if plan.BoundAuthKey == lane {
+					affinityRebindNeeded = true
+				}
 				e.Store.MarkCredentialCooldown(conn.ID, cred.ID, time.Now().UnixMilli()+defaultCooldown5xxMs, upErr.StatusCode, detail)
 				continue
 			}
 			if upErr.StatusCode == http.StatusUnauthorized || upErr.StatusCode == http.StatusForbidden {
+				lane := routing.LaneAuthKey(conn.ID, cred.ID)
+				e.Affinity.InvalidateAuth(lane)
+				if plan.BoundAuthKey == lane {
+					affinityRebindNeeded = true
+				}
 				e.Store.MarkCredentialAuthError(conn.ID, cred.ID, upErr.StatusCode, detail)
 				continue
 			}
@@ -407,7 +513,13 @@ func (e *Engine) invokeTarget(
 		req = &attempt
 		turn = expanded
 		if storeAllowed || req.SocketHistory != nil {
-			req.observeFrame = func(frame wire.SSEFrame) { history.SnoopFrame(ctx, frame, turn) }
+			prevObserve := req.observeFrame
+			req.observeFrame = func(frame wire.SSEFrame) {
+				if prevObserve != nil {
+					prevObserve(frame)
+				}
+				history.SnoopFrame(ctx, frame, turn)
+			}
 		} else {
 			history = nil
 		}
@@ -437,10 +549,8 @@ func (e *Engine) emitMetric(
 	respTruncated bool,
 	ttftMs int64,
 	translationMs int64,
+	affinityCacheKeys ...string,
 ) {
-	if e.OnComplete == nil {
-		return
-	}
 	m := DispatchMetric{
 		TimestampMs:    time.Now().UnixMilli(),
 		UserID:         req.UserID,
@@ -464,11 +574,14 @@ func (e *Engine) emitMetric(
 	if level == "" {
 		level = "metadata"
 	}
-	if level == "none" {
-		return
-	}
 	if len(respBody) > 0 {
 		extractUsageIntoMetric(respBody, &m)
+	}
+	if e.Affinity != nil && m.CacheReadTokens > 0 && len(affinityCacheKeys) > 0 {
+		e.Affinity.NoteCacheRead(affinityCacheKeys[0], routing.LaneAuthKey(target.ConnectionID, target.CredentialID), int64(m.CacheReadTokens))
+	}
+	if level == "none" || e.OnComplete == nil {
+		return
 	}
 	if level == "headers" || level == "full" {
 		m.RequestHeaders = captureHeaderMap(req.ForwardedHeaders)
@@ -508,6 +621,47 @@ func (e *Engine) emitMetric(
 	e.OnComplete(m)
 }
 
+func responseIDFromBody(body []byte) string {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return ""
+	}
+	var envelope struct {
+		ID       string `json:"id"`
+		Object   string `json:"object"`
+		Status   string `json:"status"`
+		Type     string `json:"type"`
+		Output   any    `json:"output"`
+		Response struct {
+			ID string `json:"id"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(trimmed, &envelope) != nil {
+		return ""
+	}
+	if envelope.Response.ID != "" {
+		return envelope.Response.ID
+	}
+	if envelope.ID != "" && (envelope.Object == "response" || envelope.Status != "" || envelope.Output != nil) {
+		return envelope.ID
+	}
+	return ""
+}
+
+func (e *Engine) bindResponseContinuation(userID, responseID string, target routing.RouteTarget) {
+	if e.Affinity == nil || responseID == "" {
+		return
+	}
+	cfg := routing.DefaultSettings()
+	if e.RoutingSettings != nil {
+		cfg = e.RoutingSettings.Config()
+	}
+	sessionID := routing.ResponseContinuationSessionID(responseID)
+	cacheKey := routing.SessionCacheKey(sessionID, "responses", "any", userID)
+	sessionKey := routing.SessionAffinityKey(sessionID, userID)
+	e.Affinity.Set(cacheKey, sessionKey, routing.LaneAuthKey(target.ConnectionID, target.CredentialID), "responses", "", cfg.SessionAffinityTtlMs)
+}
+
 func responseContentType(respBody []byte) string {
 	trimmed := bytes.TrimSpace(respBody)
 	if len(trimmed) == 0 {
@@ -530,6 +684,27 @@ func captureLimit(req *Request) int {
 		return req.MaxBodyBytes
 	}
 	return 65536
+}
+
+type sseScanWriter struct {
+	w       io.Writer
+	parser  *sse.Parser
+	onFrame func(wire.SSEFrame)
+}
+
+func (s *sseScanWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		for _, frame := range s.parser.Feed(p) {
+			s.onFrame(frame)
+		}
+	}
+	return s.w.Write(p)
+}
+
+func (s *sseScanWriter) Flush() {
+	for _, frame := range s.parser.Flush() {
+		s.onFrame(frame)
+	}
 }
 
 type captureWriter struct {

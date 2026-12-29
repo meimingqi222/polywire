@@ -15,6 +15,7 @@ import (
 	"github.com/meimingqi222/polywire/kernel/observability"
 	"github.com/meimingqi222/polywire/kernel/pluginbus"
 	"github.com/meimingqi222/polywire/kernel/resilience"
+	"github.com/meimingqi222/polywire/kernel/routing"
 	"github.com/meimingqi222/polywire/kernel/security"
 	"github.com/meimingqi222/polywire/kernel/store"
 	"github.com/meimingqi222/polywire/kernel/update"
@@ -130,6 +131,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/connections/{id}", s.guardAdmin(s.handleGetConnection))
 	s.mux.HandleFunc("PATCH /api/v1/connections/{id}", s.guardAdmin(s.handlePatchConnection))
 	s.mux.HandleFunc("DELETE /api/v1/connections/{id}", s.guardAdmin(s.handleDeleteConnection))
+	s.mux.HandleFunc("PATCH /api/v1/connections/{id}/credentials/{credId}", s.guardAdmin(s.handlePatchCredential))
 	s.mux.HandleFunc("PATCH /api/v1/connections/{id}/credentials/{credId}/account", s.guardAdmin(s.handleUpdateCredentialAccount))
 	s.mux.HandleFunc("POST /api/v1/connections/{id}/discover-models", s.guardAdmin(s.handleDiscoverModels))
 	s.mux.HandleFunc("POST /api/v1/connections/{id}/refresh-quota", s.guardAdmin(s.handleRefreshQuota))
@@ -173,6 +175,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/gateway/api-key", s.guardAdmin(s.handleSetGatewayAPIKey))
 	s.mux.HandleFunc("DELETE /api/v1/gateway/api-key", s.guardAdmin(s.handleClearGatewayAPIKey))
 	s.mux.HandleFunc("PATCH /api/v1/gateway/network", s.guardAdmin(s.handleSetGatewayLAN))
+
+	// Routing cache affinity + multi-account strategy
+	s.mux.HandleFunc("GET /api/v1/config/routing", s.guardAdmin(s.handleGetRoutingConfig))
+	s.mux.HandleFunc("PATCH /api/v1/config/routing", s.guardAdmin(s.handlePatchRoutingConfig))
 
 	// Resilience / Concurrency Config
 	s.mux.HandleFunc("GET /api/v1/config/concurrency", s.guardAdmin(s.handleGetConcurrency))
@@ -582,6 +588,14 @@ func (s *Server) handleGetConnection(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, store.RedactForPublic(cp))
 }
 
+func rollbackConnectionSave(cs *store.ConnectionStore, prior *store.ProviderConnection, id string) {
+	if prior != nil {
+		cs.Upsert(*prior)
+	} else {
+		cs.Delete(id)
+	}
+}
+
 func (s *Server) handleUpsertConnection(w http.ResponseWriter, r *http.Request) {
 	var conn store.ProviderConnection
 	if err := json.NewDecoder(r.Body).Decode(&conn); err != nil {
@@ -595,8 +609,13 @@ func (s *Server) handleUpsertConnection(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "protocol is required")
 		return
 	}
+	var prior *store.ProviderConnection
+	if existing, ok := s.engine.Store.Get(conn.ID); ok {
+		prior = existing
+	}
 	s.engine.Store.Upsert(conn)
 	if err := s.engine.Store.Save(); err != nil {
+		rollbackConnectionSave(s.engine.Store, prior, conn.ID)
 		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
 		return
 	}
@@ -610,6 +629,7 @@ func (s *Server) handlePatchConnection(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not_found_error", "connection not found")
 		return
 	}
+	original, _ := s.engine.Store.Get(id)
 	var patch struct {
 		Name        *string              `json:"name"`
 		BaseURL     *string              `json:"baseUrl"`
@@ -620,6 +640,7 @@ func (s *Server) handlePatchConnection(w http.ResponseWriter, r *http.Request) {
 		Weight      *int                 `json:"weight"`
 		Headers     map[string]string    `json:"headers"`
 		Models      []store.ModelMapping `json:"models"`
+		Metadata    map[string]any       `json:"metadata"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -652,18 +673,75 @@ func (s *Server) handlePatchConnection(w http.ResponseWriter, r *http.Request) {
 	if patch.Models != nil {
 		existing.Models = patch.Models
 	}
+	if patch.Metadata != nil {
+		if existing.Metadata == nil {
+			existing.Metadata = make(map[string]any)
+		}
+		for k, v := range patch.Metadata {
+			if v == nil || v == "" {
+				delete(existing.Metadata, k)
+			} else {
+				existing.Metadata[k] = v
+			}
+		}
+	}
 	s.engine.Store.Upsert(*existing)
-	_ = s.engine.Store.Save()
+	if err := s.engine.Store.Save(); err != nil {
+		rollbackConnectionSave(s.engine.Store, original, id)
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, store.RedactForPublic(*existing))
+}
+
+func (s *Server) handlePatchCredential(w http.ResponseWriter, r *http.Request) {
+	var patch struct {
+		Priority *int `json:"priority"`
+		Weight   *int `json:"weight"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "invalid json")
+		return
+	}
+	if patch.Priority == nil && patch.Weight == nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "priority or weight is required")
+		return
+	}
+	if patch.Weight != nil && *patch.Weight <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "weight must be positive")
+		return
+	}
+	connID := r.PathValue("id")
+	originalConn, _ := s.engine.Store.Get(connID)
+	cred, ok := s.engine.Store.UpdateCredentialScheduling(connID, r.PathValue("credId"), patch.Priority, patch.Weight)
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, "not_found", "credential not found")
+		return
+	}
+	if err := s.engine.Store.Save(); err != nil {
+		rollbackConnectionSave(s.engine.Store, originalConn, connID)
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
+	if cred.Value != "" {
+		cred.Value = "***"
+	}
+	cred.Context = nil
+	writeJSON(w, http.StatusOK, cred)
 }
 
 func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !s.engine.Store.Delete(id) {
+	original, ok := s.engine.Store.Get(id)
+	if !ok || !s.engine.Store.Delete(id) {
 		writeJSONError(w, http.StatusNotFound, "not_found_error", "connection not found")
 		return
 	}
-	_ = s.engine.Store.Save()
+	if err := s.engine.Store.Save(); err != nil {
+		rollbackConnectionSave(s.engine.Store, original, id)
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -817,17 +895,50 @@ func (s *Server) handleUpsertRoutingGroup(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", "alias and models are required")
 		return
 	}
+	var prior *store.RoutingGroup
+	for _, existing := range s.engine.RoutingGroups.List() {
+		if existing.ID == g.ID {
+			cp := existing
+			prior = &cp
+			break
+		}
+	}
 	s.engine.RoutingGroups.Upsert(g)
-	_ = s.engine.RoutingGroups.Save()
+	if err := s.engine.RoutingGroups.Save(); err != nil {
+		if prior != nil {
+			s.engine.RoutingGroups.Upsert(*prior)
+		} else {
+			s.engine.RoutingGroups.Delete(g.ID)
+		}
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, g)
 }
 
 func (s *Server) handleDeleteRoutingGroup(w http.ResponseWriter, r *http.Request) {
-	if s.engine.RoutingGroups == nil || !s.engine.RoutingGroups.Delete(r.PathValue("id")) {
+	if s.engine.RoutingGroups == nil {
 		writeJSONError(w, http.StatusNotFound, "not_found_error", "routing group not found")
 		return
 	}
-	_ = s.engine.RoutingGroups.Save()
+	id := r.PathValue("id")
+	var prior *store.RoutingGroup
+	for _, existing := range s.engine.RoutingGroups.List() {
+		if existing.ID == id {
+			cp := existing
+			prior = &cp
+			break
+		}
+	}
+	if prior == nil || !s.engine.RoutingGroups.Delete(id) {
+		writeJSONError(w, http.StatusNotFound, "not_found_error", "routing group not found")
+		return
+	}
+	if err := s.engine.RoutingGroups.Save(); err != nil {
+		s.engine.RoutingGroups.Upsert(*prior)
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -970,6 +1081,80 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+func (s *Server) handleGetRoutingConfig(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.engine.RoutingSettings.Config())
+}
+
+func validRoutingStrategy(v string) bool {
+	switch v {
+	case routing.StrategyQuota, routing.StrategyRoundRobin, routing.StrategyFillFirst, routing.StrategyLeastUsed:
+		return true
+	default:
+		return false
+	}
+}
+
+func validAffinityMode(v string) bool {
+	switch v {
+	case routing.AffinitySession, routing.AffinityTurn, routing.AffinityAuto, routing.AffinityOff:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) handlePatchRoutingConfig(w http.ResponseWriter, r *http.Request) {
+	var patch struct {
+		Strategy             *string  `json:"strategy"`
+		SessionAffinity      *bool    `json:"sessionAffinity"`
+		Affinity             *string  `json:"affinity"`
+		SessionAffinityTtlMs *int64   `json:"sessionAffinityTtlMs"`
+		QuotaLowShare        *float64 `json:"quotaLowShare"`
+		QuotaSpentShare      *float64 `json:"quotaSpentShare"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "invalid json")
+		return
+	}
+	if patch.Strategy != nil && !validRoutingStrategy(*patch.Strategy) {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "strategy must be quota, round-robin, fill-first, or least-used")
+		return
+	}
+	if patch.Affinity != nil && !validAffinityMode(*patch.Affinity) {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "affinity must be session, turn, auto, or off")
+		return
+	}
+	if patch.SessionAffinityTtlMs != nil && *patch.SessionAffinityTtlMs <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "sessionAffinityTtlMs must be positive")
+		return
+	}
+	cfg := s.engine.RoutingSettings.Config()
+	if patch.Strategy != nil {
+		cfg.Strategy = *patch.Strategy
+	}
+	if patch.SessionAffinity != nil {
+		cfg.SessionAffinity = *patch.SessionAffinity
+	}
+	if patch.Affinity != nil {
+		cfg.Affinity = *patch.Affinity
+	}
+	if patch.SessionAffinityTtlMs != nil {
+		cfg.SessionAffinityTtlMs = *patch.SessionAffinityTtlMs
+	}
+	if patch.QuotaLowShare != nil {
+		cfg.QuotaLowShare = *patch.QuotaLowShare
+	}
+	if patch.QuotaSpentShare != nil {
+		cfg.QuotaSpentShare = *patch.QuotaSpentShare
+	}
+	updated := s.engine.RoutingSettings.Update(cfg)
+	if err := s.engine.RoutingSettings.Save(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "save_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
 func (s *Server) handleGetConcurrency(w http.ResponseWriter, _ *http.Request) {
 	if s.engine.Queue == nil {
 		writeJSON(w, http.StatusOK, resilience.QueueStats{})
@@ -1055,11 +1240,18 @@ func (s *Server) handleMigrateCopilotAPI(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if req.Apply {
+		before := s.engine.Store.List()
 		if err := s.engine.Store.ImportJSON(req.Payload, req.Replace); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "migration_error", err.Error())
 			return
 		}
-		_ = s.engine.Store.Save()
+		if err := s.engine.Store.Save(); err != nil {
+			if rollbackRaw, marshalErr := json.Marshal(map[string]any{"version": 2, "connections": before}); marshalErr == nil {
+				_ = s.engine.Store.ImportJSON(rollbackRaw, true)
+			}
+			writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"applied":              req.Apply,

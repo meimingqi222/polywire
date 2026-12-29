@@ -20,6 +20,7 @@ import (
 	"github.com/meimingqi222/polywire/kernel/observability"
 	"github.com/meimingqi222/polywire/kernel/pluginbus"
 	"github.com/meimingqi222/polywire/kernel/resilience"
+	"github.com/meimingqi222/polywire/kernel/routing"
 	"github.com/meimingqi222/polywire/kernel/security"
 	"github.com/meimingqi222/polywire/kernel/store"
 	"github.com/meimingqi222/polywire/kernel/update"
@@ -172,6 +173,12 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 
 	engine := dispatch.NewEngine(connStore, bus, pipeline.NewDefaultTranslator(nil, nil))
 	engine.RoutingGroups = groupStore
+	routingSettings := routing.NewSettingsStore(filepath.Join(cfg.DataDir, "routing-settings.json"))
+	if err := routingSettings.Load(); err != nil {
+		_ = statsStore.Close()
+		return nil, fmt.Errorf("load routing settings: %w", err)
+	}
+	engine.RoutingSettings = routingSettings
 	if cfg.MaxConcurrency > 0 {
 		engine.Queue.UpdateConfig(resilience.QueueConfig{MaxConcurrentPerCred: cfg.MaxConcurrency})
 	}

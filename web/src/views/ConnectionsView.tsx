@@ -141,6 +141,153 @@ function QuotaCell({ conn }: { conn: ProviderConnection }) {
   )
 }
 
+
+function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChanged: () => void }) {
+  const [priority, setPriority] = useState(String(conn.priority ?? 10))
+  const [weight, setWeight] = useState(String(conn.weight || 1))
+  const [strategy, setStrategy] = useState(String(conn.metadata?.routingStrategy || ""))
+  const [affinity, setAffinity] = useState(String(conn.metadata?.affinity || ""))
+  const [credDrafts, setCredDrafts] = useState<Record<string, { priority: string; weight: string }>>({})
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPriority(String(conn.priority ?? 10))
+    setWeight(String(conn.weight || 1))
+    setStrategy(String(conn.metadata?.routingStrategy || ""))
+    setAffinity(String(conn.metadata?.affinity || ""))
+    const next: Record<string, { priority: string; weight: string }> = {}
+    for (const cred of conn.credentials) {
+      next[cred.id] = { priority: String(cred.priority ?? 0), weight: String(cred.weight || 1) }
+    }
+    setCredDrafts(next)
+  }, [conn.id])
+
+  const saveConnection = async () => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      await api.patchConnection(conn.id, {
+        priority: Number(priority),
+        weight: Math.max(1, Number(weight) || 1),
+        metadata: { ...(conn.metadata || {}), routingStrategy: strategy, affinity },
+      })
+      setMsg("连接优先级已保存")
+      onChanged()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveCredential = async (credId: string) => {
+    const draft = credDrafts[credId]
+    if (!draft) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      await api.patchCredentialScheduling(conn.id, credId, {
+        priority: Number(draft.priority),
+        weight: Math.max(1, Number(draft.weight) || 1),
+      })
+      setMsg("凭据调度参数已保存")
+      onChanged()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="detail-card">
+      <div className="detail-card-head">
+        <h3 className="detail-card-title">高级：多账号调度</h3>
+        <span className="detail-card-note">默认无需修改；只有配置主备顺序或固定流量比例时才需要调整</span>
+      </div>
+      <div className="form-row">
+        <div>
+          <span className="form-row-label">使用顺序 / 流量比例</span>
+          <span className="form-row-hint">顺序 1 比 3 更先使用；同顺序账号按比例分流，例如 7:3</span>
+        </div>
+        <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>顺序</span>
+          <input type="number" className="input mono" style={{ width: 66 }} value={priority} onChange={(e) => setPriority(e.target.value)} />
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>比例</span>
+          <input type="number" min={1} className="input mono" style={{ width: 66 }} value={weight} onChange={(e) => setWeight(e.target.value)} />
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
+        </div>
+      </div>
+      <div className="form-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+        <div>
+          <span className="form-row-label">覆盖全局策略</span>
+          <span className="form-row-hint">推荐保持「跟随全局」；只有这个连接需要特殊行为时才修改</span>
+        </div>
+        <div className="form-row-control" style={{ display: "grid", gridTemplateColumns: "64px minmax(180px, 240px)", gap: "8px 10px", alignItems: "center", justifyContent: "end" }}>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>账号策略</span>
+          <select className="input" style={{ width: "100%" }} value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+            <option value="">跟随全局（推荐）</option>
+            <option value="quota">智能省额度</option>
+            <option value="round-robin">按比例轮询</option>
+            <option value="fill-first">先用满一个</option>
+            <option value="least-used">最少使用优先</option>
+          </select>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>会话固定</span>
+          <select className="input" style={{ width: "100%" }} value={affinity} onChange={(e) => setAffinity(e.target.value)}>
+            <option value="">跟随全局（推荐）</option>
+            <option value="session">整段会话固定账号</option>
+            <option value="turn">每轮对话可换账号</option>
+            <option value="auto">有缓存收益才固定</option>
+            <option value="off">关闭会话固定</option>
+          </select>
+          <span />
+          <button type="button" className="btn btn-sm btn-primary" style={{ justifySelf: "end" }} disabled={busy} onClick={() => void saveConnection()}>保存</button>
+        </div>
+      </div>
+      {conn.credentials.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          {conn.credentials.map((cred, idx) => {
+            const draft = credDrafts[cred.id] || { priority: String(cred.priority ?? 0), weight: String(cred.weight || 1) }
+            const label = cred.account?.customName || cred.account?.email || cred.account?.displayName || cred.label || `凭据 ${idx + 1}`
+            return (
+              <div className="form-row" key={cred.id} style={{ minHeight: 42 }}>
+                <div>
+                  <span className="form-row-label">{label}</span>
+                  <span className="form-row-hint mono">{cred.status || "ready"}</span>
+                </div>
+                <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>顺序</span>
+                  <input
+                    type="number"
+                    className="input mono"
+                    style={{ width: 60 }}
+                    title="凭据使用顺序，数字越小越先使用"
+                    value={draft.priority}
+                    onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, priority: e.target.value } }))}
+                  />
+                  <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>比例</span>
+                  <input
+                    type="number"
+                    min={1}
+                    className="input mono"
+                    style={{ width: 60 }}
+                    title="同顺序凭据的流量分配比例"
+                    value={draft.weight}
+                    onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, weight: e.target.value } }))}
+                  />
+                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void saveCredential(cred.id)}>保存</button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {msg && <div className="detail-card-foot">{msg}</div>}
+    </div>
+  )
+}
+
 export function ConnectionsView({
   connections,
   plugins,
@@ -602,6 +749,8 @@ export function ConnectionsView({
             </div>
           </div>
         </div>
+
+        {advanced && <SchedulingCard conn={c} onChanged={onChanged} />}
 
         <div className="detail-card">
           <div className="detail-card-head">

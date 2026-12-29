@@ -834,13 +834,13 @@ func (s *Server) startLoopbackCallbackListener(sess *AuthFlowSession, redirectUR
 	}()
 	go func() {
 		<-ctx.Done()
+		if ctx.Err() == context.DeadlineExceeded {
+			sess.finish("failed", "", "授权已过期，请重新发起登录")
+		}
 		_ = ln.Close()
 		shCtx, c := context.WithTimeout(context.Background(), 2*time.Second)
 		defer c()
 		_ = srv.Shutdown(shCtx)
-		if ctx.Err() == context.DeadlineExceeded {
-			sess.finish("failed", "", "授权已过期，请重新发起登录")
-		}
 	}()
 	return stop, true
 }
