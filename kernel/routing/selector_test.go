@@ -184,3 +184,15 @@ func TestAffinityDoesNotSkipEarlierRoutingGroupModel(t *testing.T) {
 		t.Fatalf("affinity must not skip an earlier priority-chain model, got %q", got)
 	}
 }
+
+func TestAffinityKeysStayBoundedForUntrustedLongInputs(t *testing.T) {
+	long := strings.Repeat("x", 1<<20)
+	cacheKey := SessionCacheKey(long, long, "any", long)
+	sessionKey := SessionAffinityKey(long, long)
+	if len(cacheKey) > 32 || len(sessionKey) > 32 {
+		t.Fatalf("affinity keys must be fixed-size, got %d/%d bytes", len(cacheKey), len(sessionKey))
+	}
+	if cacheKey != SessionCacheKey(long, long, "any", long) || sessionKey != SessionAffinityKey(long, long) {
+		t.Fatal("affinity keys must remain deterministic")
+	}
+}

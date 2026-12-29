@@ -41,11 +41,11 @@ func LaneAuthKey(connID, credID string) string {
 }
 
 func SessionCacheKey(sessionID, model, protocol, userID string) string {
-	return protocol + "|" + model + "|" + userID + "|" + sessionID
+	return "sc:" + shortHash(protocol+"\x00"+model+"\x00"+userID+"\x00"+sessionID)
 }
 
 func SessionAffinityKey(sessionID, userID string) string {
-	return userID + "|" + sessionID
+	return "sa:" + shortHash(userID+"\x00"+sessionID)
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }
