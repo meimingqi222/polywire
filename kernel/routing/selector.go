@@ -530,9 +530,26 @@ func PrepareTargets(targets []RouteTarget, creds map[string]store.ApiCredential,
 		push(lane)
 	}
 
+	// Reorder only the first same-tier target of each lane. Keeping every
+	// fallback endpoint/model in its original ranked position prevents one
+	// credential's degraded target from overtaking another credential's
+	// preferred native target during failover.
+	eligibleLanes := make(map[*laneCandidate]bool, len(eligible))
+	for _, lane := range eligible {
+		eligibleLanes[lane] = true
+	}
 	out := make([]RouteTarget, 0, len(targets))
 	for _, lane := range orderedLanes {
-		out = append(out, lane.targets...)
+		if eligibleLanes[lane] && len(lane.targets) > 0 {
+			out = append(out, lane.targets[0])
+		}
+	}
+	for i, target := range targets {
+		lane := byLane[laneKeyOf(target)]
+		if lane != nil && lane.ord == i && eligibleLanes[lane] {
+			continue
+		}
+		out = append(out, target)
 	}
 	plan.Targets = out
 	return plan

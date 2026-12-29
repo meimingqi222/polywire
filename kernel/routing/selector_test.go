@@ -225,3 +225,31 @@ func TestAffinityDoesNotCrossCredentialPriority(t *testing.T) {
 		t.Fatalf("affinity must not bypass credential priority, got %q", got)
 	}
 }
+
+func TestFailoverDoesNotPutLaneFallbackBeforeOtherPreferredRoutes(t *testing.T) {
+	aNative := target("conn-a", "cred-a", 10, 1, 0, 1)
+	bNative := target("conn-b", "cred-b", 10, 1, 0, 1)
+	aTranslated := target("conn-a", "cred-a", 10, 1, 0, 1)
+	aTranslated.Endpoint = "responses"
+	aTranslated.IsTranslated = true
+	aTranslated.TranslationOrder = 1
+	bTranslated := target("conn-b", "cred-b", 10, 1, 0, 1)
+	bTranslated.Endpoint = "responses"
+	bTranslated.IsTranslated = true
+	bTranslated.TranslationOrder = 1
+	targets := []RouteTarget{aNative, bNative, aTranslated, bTranslated}
+
+	aff := NewAffinityStore()
+	cfg := DefaultSettings()
+	cacheKey := SessionCacheKey("s1", "m", "any", "")
+	aff.Set(cacheKey, SessionAffinityKey("s1", ""), "conn-b::cred-b", "m", "", cfg.SessionAffinityTtlMs)
+	plan := PrepareTargets(targets, nil, cfg, aff, AffinityInput{SessionID: "s1", Scope: "m"})
+	got := make([]string, 0, len(plan.Targets))
+	for _, target := range plan.Targets {
+		got = append(got, LaneAuthKey(target.ConnectionID, target.CredentialID)+"/"+target.Endpoint)
+	}
+	want := []string{"conn-b::cred-b/chat", "conn-a::cred-a/chat", "conn-a::cred-a/responses", "conn-b::cred-b/responses"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("wrong failover order\n got: %v\nwant: %v", got, want)
+	}
+}
