@@ -138,35 +138,35 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
       <section className="section">
         <div className="section-header">
           <h2 className="section-title">多账号缓存亲和与负载策略</h2>
-          <span className="section-note">同优先级账号之间生效；数字越小优先级越高</span>
+          <span className="section-note">默认配置已适合大多数场景：保持会话固定并优先使用剩余额度更多的账号</span>
         </div>
         {routingCfg ? (
           <form className="form-group" onSubmit={saveRouting}>
             <div className="form-row">
               <div>
                 <span className="form-row-label">账号选择策略</span>
-                <span className="form-row-hint">quota 优先用剩余额度更多的账号；round-robin 按权重真实轮转</span>
+                <span className="form-row-hint">推荐「智能省额度」；如需严格按比例分流再选「按比例轮询」</span>
               </div>
               <div className="form-row-control">
                 <select className="input" style={{ width: 170 }} value={routingCfg.strategy} onChange={(e) => setRoutingCfg({ ...routingCfg, strategy: e.target.value })}>
-                  <option value="quota">quota（默认）</option>
-                  <option value="round-robin">weighted round-robin</option>
-                  <option value="fill-first">fill-first</option>
-                  <option value="least-used">least-used</option>
+                  <option value="quota">智能省额度（默认）</option>
+                  <option value="round-robin">按比例轮询</option>
+                  <option value="fill-first">先用满一个</option>
+                  <option value="least-used">最少使用优先</option>
                 </select>
               </div>
             </div>
             <div className="form-row">
               <div>
                 <span className="form-row-label">会话亲和模式</span>
-                <span className="form-row-hint">session 粘住整段会话；turn 每轮可重选；auto 只在有缓存收益时粘住</span>
+                <span className="form-row-hint">推荐使用「整段会话固定账号」，可减少换账号导致的缓存浪费</span>
               </div>
               <div className="form-row-control">
                 <select className="input" style={{ width: 130 }} value={routingCfg.affinity} onChange={(e) => setRoutingCfg({ ...routingCfg, affinity: e.target.value })}>
-                  <option value="session">session</option>
-                  <option value="turn">turn</option>
-                  <option value="auto">auto</option>
-                  <option value="off">off</option>
+                  <option value="session">整段会话固定账号（默认）</option>
+                  <option value="turn">每轮对话可换账号</option>
+                  <option value="auto">有缓存收益才固定</option>
+                  <option value="off">关闭会话固定</option>
                 </select>
               </div>
             </div>
@@ -177,7 +177,7 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
               </div>
             </div>
             <div className="form-row">
-              <span className="form-row-label">亲和 TTL（分钟）</span>
+              <span className="form-row-label">会话固定时长（分钟）</span>
               <div className="form-row-control">
                 <input type="number" min={1} className="input mono" style={{ width: 90 }} value={Math.round(routingCfg.sessionAffinityTtlMs / 60000)} onChange={(e) => setRoutingCfg({ ...routingCfg, sessionAffinityTtlMs: Math.max(1, Number(e.target.value)) * 60000 })} />
               </div>
@@ -253,16 +253,16 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
                     <td>
                       <select className="input" style={{ width: 105, height: 28 }} value={g.strategy || "priority"} onChange={(e) => void updateGroup(g, { strategy: e.target.value }, "模型策略")}>
                         <option value="priority">priority</option>
-                        <option value="round-robin">round-robin</option>
+                        <option value="round-robin">轮询</option>
                       </select>
                     </td>
                     <td>
                       <select className="input" style={{ width: 105, height: 28 }} value={g.affinity || "inherit"} onChange={(e) => void updateGroup(g, { affinity: e.target.value === "inherit" ? "" : e.target.value }, "会话亲和")}>
                         <option value="inherit">跟随全局</option>
-                        <option value="session">session</option>
-                        <option value="turn">turn</option>
-                        <option value="auto">auto</option>
-                        <option value="off">off</option>
+                        <option value="session">固定会话</option>
+                        <option value="turn">每轮换</option>
+                        <option value="auto">自动</option>
+                        <option value="off">关闭</option>
                       </select>
                     </td>
                     <td className="right">

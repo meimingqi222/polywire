@@ -203,39 +203,41 @@ function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChang
   return (
     <div className="detail-card">
       <div className="detail-card-head">
-        <h3 className="detail-card-title">多账号调度</h3>
-        <span className="detail-card-note">优先级数字越小越先使用；权重决定同级轮转比例</span>
+        <h3 className="detail-card-title">高级：多账号调度</h3>
+        <span className="detail-card-note">默认无需修改；只有配置主备顺序或固定流量比例时才需要调整</span>
       </div>
       <div className="form-row">
         <div>
-          <span className="form-row-label">连接优先级 / 权重</span>
-          <span className="form-row-hint">例如优先级 1 会先于 10；权重 3:1 约分配 75%:25%</span>
+          <span className="form-row-label">使用顺序 / 流量比例</span>
+          <span className="form-row-hint">顺序 1 比 3 更先使用；同顺序账号按比例分流，例如 7:3</span>
         </div>
         <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <input type="number" className="input mono" style={{ width: 72 }} value={priority} onChange={(e) => setPriority(e.target.value)} />
-          <input type="number" min={1} className="input mono" style={{ width: 72 }} value={weight} onChange={(e) => setWeight(e.target.value)} />
+          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>顺序</span>
+          <input type="number" className="input mono" style={{ width: 66 }} value={priority} onChange={(e) => setPriority(e.target.value)} />
+          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>比例</span>
+          <input type="number" min={1} className="input mono" style={{ width: 66 }} value={weight} onChange={(e) => setWeight(e.target.value)} />
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
         </div>
       </div>
       <div className="form-row">
         <div>
-          <span className="form-row-label">连接策略 / 会话亲和覆盖</span>
-          <span className="form-row-hint">同层多个连接声明不一致时自动回退全局配置</span>
+          <span className="form-row-label">覆盖全局策略</span>
+          <span className="form-row-hint">推荐保持「跟随全局」；只有这个连接需要特殊行为时才修改</span>
         </div>
         <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <select className="input" style={{ width: 128 }} value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-            <option value="">跟随全局</option>
-            <option value="quota">quota</option>
-            <option value="round-robin">round-robin</option>
-            <option value="fill-first">fill-first</option>
-            <option value="least-used">least-used</option>
+            <option value="">跟随全局（推荐）</option>
+            <option value="quota">智能省额度</option>
+            <option value="round-robin">按比例轮询</option>
+            <option value="fill-first">先用满一个</option>
+            <option value="least-used">最少使用优先</option>
           </select>
           <select className="input" style={{ width: 105 }} value={affinity} onChange={(e) => setAffinity(e.target.value)}>
-            <option value="">跟随全局</option>
-            <option value="session">session</option>
-            <option value="turn">turn</option>
-            <option value="auto">auto</option>
-            <option value="off">off</option>
+            <option value="">跟随全局（推荐）</option>
+            <option value="session">整段会话固定账号</option>
+            <option value="turn">每轮对话可换账号</option>
+            <option value="auto">有缓存收益才固定</option>
+            <option value="off">关闭会话固定</option>
           </select>
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
         </div>
@@ -252,20 +254,22 @@ function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChang
                   <span className="form-row-hint mono">{cred.status || "ready"}</span>
                 </div>
                 <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>顺序</span>
                   <input
                     type="number"
                     className="input mono"
-                    style={{ width: 66 }}
-                    title="凭据优先级"
+                    style={{ width: 60 }}
+                    title="凭据使用顺序，数字越小越先使用"
                     value={draft.priority}
                     onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, priority: e.target.value } }))}
                   />
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>比例</span>
                   <input
                     type="number"
                     min={1}
                     className="input mono"
-                    style={{ width: 66 }}
-                    title="凭据权重"
+                    style={{ width: 60 }}
+                    title="同顺序凭据的流量分配比例"
                     value={draft.weight}
                     onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, weight: e.target.value } }))}
                   />
@@ -743,7 +747,7 @@ export function ConnectionsView({
           </div>
         </div>
 
-        <SchedulingCard conn={c} onChanged={onChanged} />
+        {advanced && <SchedulingCard conn={c} onChanged={onChanged} />}
 
         <div className="detail-card">
           <div className="detail-card-head">
