@@ -11,6 +11,19 @@ import (
 
 var claudeSessionSuffix = regexp.MustCompile(`(?i)_session_([a-f0-9-]+)$`)
 
+const responseContinuationPrefix = "responses:"
+
+func ResponseContinuationSessionID(responseID string) string {
+	if responseID == "" {
+		return ""
+	}
+	return responseContinuationPrefix + responseID
+}
+
+func IsResponseContinuationSession(sessionID string) bool {
+	return strings.HasPrefix(sessionID, responseContinuationPrefix)
+}
+
 type SessionIDs struct {
 	PrimaryID  string
 	FallbackID string
@@ -272,7 +285,13 @@ func ExtractSessionIDs(headers http.Header, rawBody []byte) SessionIDs {
 	if match := claudeSessionSuffix.FindStringSubmatch(asString(meta["user_id"])); len(match) == 2 {
 		userID = match[1]
 	}
-	primary := userID
+	primary := ""
+	if v := asString(payload["previous_response_id"]); v != "" {
+		primary = ResponseContinuationSessionID(v)
+	}
+	if primary == "" {
+		primary = userID
+	}
 	if primary == "" {
 		primary = headerValue(headers,
 			"x-session-id", "session_id", "session-id", "x-claude-code-session-id",

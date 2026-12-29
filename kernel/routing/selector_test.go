@@ -270,3 +270,33 @@ func TestCacheEvidenceIsScopedToSessionEntry(t *testing.T) {
 		t.Fatalf("cache evidence leaked to another session: %d", got)
 	}
 }
+
+func TestResponsesContinuationBindingSurvivesAffinityOff(t *testing.T) {
+	preferred := target("conn-a", "cred-a", 10, 1, 0, 1)
+	bound := target("conn-b", "cred-b", 10, 1, 0, 1)
+	targets := []RouteTarget{preferred, bound}
+	aff := NewAffinityStore()
+	sessionID := ResponseContinuationSessionID("resp_123")
+	aff.Set(
+		SessionCacheKey(sessionID, "responses", "any", ""),
+		SessionAffinityKey(sessionID, ""),
+		"conn-b::cred-b",
+		"responses",
+		"",
+		DefaultSettings().SessionAffinityTtlMs,
+	)
+	cfg := DefaultSettings()
+	cfg.SessionAffinity = false
+	cfg.Affinity = AffinityOff
+	plan := PrepareTargets(targets, nil, cfg, aff, AffinityInput{SessionID: sessionID, Scope: "m"})
+	if got := firstLane(plan); got != "conn-b::cred-b" {
+		t.Fatalf("exact continuation must keep its upstream even when optional affinity is off, got %q", got)
+	}
+}
+
+func TestExtractSessionIDsUsesPreviousResponseAsExactContinuation(t *testing.T) {
+	ids := ExtractSessionIDs(nil, []byte(`{"previous_response_id":"resp_123","input":"hello"}`))
+	if ids.PrimaryID != "responses:resp_123" {
+		t.Fatalf("expected exact continuation session, got %q", ids.PrimaryID)
+	}
+}

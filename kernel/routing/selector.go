@@ -432,6 +432,7 @@ func PrepareTargets(targets []RouteTarget, creds map[string]store.ApiCredential,
 		plan.FallbackSessK = SessionAffinityKey(in.FallbackID, in.UserID)
 	}
 	plan.AffinityOn = cfg.SessionAffinity && cfg.Affinity != AffinityOff && in.SessionID != "" && affinity != nil
+	exactContinuation := IsResponseContinuationSession(in.SessionID)
 
 	lanes := make([]*laneCandidate, 0)
 	byLane := make(map[string]*laneCandidate)
@@ -460,15 +461,22 @@ func PrepareTargets(targets []RouteTarget, creds map[string]store.ApiCredential,
 	}
 
 	var hit *AffinityEntry
-	if plan.AffinityOn {
-		hit = affinity.Get(plan.CacheKey, in.TurnKey, cfg.Affinity, cfg.SessionAffinityTtlMs, true)
+	if plan.AffinityOn || exactContinuation {
+		lookupMode := cfg.Affinity
+		if exactContinuation {
+			// An exact Responses continuation is a correctness binding, not a
+			// cache-locality preference: it remains active even when optional
+			// session affinity is off, and it is not released by auto/turn evidence.
+			lookupMode = AffinitySession
+		}
+		hit = affinity.Get(plan.CacheKey, in.TurnKey, lookupMode, cfg.SessionAffinityTtlMs, true)
 		if hit == nil && plan.FallbackKey != "" {
-			if fb := affinity.Get(plan.FallbackKey, in.TurnKey, cfg.Affinity, cfg.SessionAffinityTtlMs, true); fb != nil {
+			if fb := affinity.Get(plan.FallbackKey, in.TurnKey, lookupMode, cfg.SessionAffinityTtlMs, true); fb != nil {
 				hit = fb
 			}
 		}
 		if hit == nil {
-			if broad := affinity.GetBySession(plan.SessionKey, in.TurnKey, cfg.Affinity); broad != nil {
+			if broad := affinity.GetBySession(plan.SessionKey, in.TurnKey, lookupMode); broad != nil {
 				hit = broad
 			}
 		}

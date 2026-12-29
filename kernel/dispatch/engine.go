@@ -359,6 +359,9 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			commitAffinity(target)
 			if !res.Stream {
 				releaseSlot()
+				if req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
+					e.bindResponseContinuation(req.UserID, responseIDFromBody(res.Body), target)
+				}
 				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, translationMs, plan.CacheKey)
 				return res, nil
 			}
@@ -378,6 +381,9 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				mw := &firstWriteObserver{w: w, start: startedAt, ttftMs: &ttftMs}
 				capWriter := &captureWriter{w: mw, max: captureLimit(req)}
 				werr := origWrite(capWriter, flusher)
+				if req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
+					e.bindResponseContinuation(req.UserID, responseIDFromStreamHead(capWriter.head.Bytes()), target)
+				}
 				errMsg := ""
 				if werr != nil {
 					if errors.Is(werr, context.Canceled) && res.StatusCode >= 200 && res.StatusCode < 300 {
@@ -603,6 +609,64 @@ func (e *Engine) emitMetric(
 	e.OnComplete(m)
 }
 
+func responseIDFromBody(body []byte) string {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return ""
+	}
+	var envelope struct {
+		ID       string `json:"id"`
+		Object   string `json:"object"`
+		Status   string `json:"status"`
+		Type     string `json:"type"`
+		Output   any    `json:"output"`
+		Response struct {
+			ID string `json:"id"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(trimmed, &envelope) != nil {
+		return ""
+	}
+	if envelope.Response.ID != "" {
+		return envelope.Response.ID
+	}
+	if envelope.ID != "" && (envelope.Object == "response" || envelope.Status != "" || envelope.Output != nil) {
+		return envelope.ID
+	}
+	return ""
+}
+
+func responseIDFromStreamHead(head []byte) string {
+	for _, rawLine := range bytes.Split(head, []byte("\n")) {
+		line := bytes.TrimSpace(rawLine)
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		payload := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
+		if len(payload) == 0 || payload[0] != '{' || !bytes.Contains(payload, []byte("response")) {
+			continue
+		}
+		if id := responseIDFromBody(payload); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
+func (e *Engine) bindResponseContinuation(userID, responseID string, target routing.RouteTarget) {
+	if e.Affinity == nil || responseID == "" {
+		return
+	}
+	cfg := routing.DefaultSettings()
+	if e.RoutingSettings != nil {
+		cfg = e.RoutingSettings.Config()
+	}
+	sessionID := routing.ResponseContinuationSessionID(responseID)
+	cacheKey := routing.SessionCacheKey(sessionID, "responses", "any", userID)
+	sessionKey := routing.SessionAffinityKey(sessionID, userID)
+	e.Affinity.Set(cacheKey, sessionKey, routing.LaneAuthKey(target.ConnectionID, target.CredentialID), "responses", "", cfg.SessionAffinityTtlMs)
+}
+
 func responseContentType(respBody []byte) string {
 	trimmed := bytes.TrimSpace(respBody)
 	if len(trimmed) == 0 {
@@ -630,11 +694,21 @@ func captureLimit(req *Request) int {
 type captureWriter struct {
 	w         io.Writer
 	buf       bytes.Buffer
+	head      bytes.Buffer
 	max       int
 	truncated bool
 }
 
 func (c *captureWriter) Write(p []byte) (int, error) {
+	const responseProbeBytes = 8192
+	if c.head.Len() < responseProbeBytes {
+		remain := responseProbeBytes - c.head.Len()
+		if len(p) <= remain {
+			c.head.Write(p)
+		} else {
+			c.head.Write(p[:remain])
+		}
+	}
 	if c.max > 0 && c.buf.Len() < c.max {
 		remain := c.max - c.buf.Len()
 		if len(p) <= remain {
