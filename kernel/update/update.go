@@ -114,37 +114,42 @@ func (c *Checker) Check(ctx context.Context, current string) (Status, error) {
 	return st, nil
 }
 
-// SelectAsset picks the release archive for (goos, goarch). macOS prefers
-// universal2 zip and falls back to single-arch zips.
+// SelectAsset picks the release archive for (goos, goarch, flavor).
+// flavor defaults to "cli"; "desktop" selects the packaged desktop app.
 func SelectAsset(assets []Asset, goos, goarch, flavor string) (Asset, error) {
-	key := func(name string) string {
-		n := strings.ToLower(name)
-		if goos == "darwin" {
-			switch {
-			case strings.Contains(n, "universal2") && strings.HasSuffix(n, ".zip"):
-				return "darwin-universal2"
-			case strings.Contains(n, "darwin-"+goarch) && strings.HasSuffix(n, ".zip"):
-				return "darwin-" + goarch
-			}
-			return ""
-		}
-		suffix := ".tar.gz"
-		if goos == "windows" {
-			suffix = ".zip"
-		}
-		if strings.Contains(n, goos+"-"+goarch) && strings.HasSuffix(n, suffix) {
-			return goos + "-" + goarch
-		}
-		return ""
+	if flavor == "" {
+		flavor = "cli"
 	}
-	if flavor == "" || flavor == "cli" {
-		for _, a := range assets {
-			if key(a.Name) != "" {
-				return a, nil
+	for _, a := range assets {
+		n := strings.ToLower(a.Name)
+		if flavor == "desktop" {
+			switch goos {
+			case "darwin":
+				// macOS desktop is shipped as Polywire-<ver>-macos-universal2.zip.
+				if strings.Contains(n, "macos-universal2") && strings.HasSuffix(n, ".zip") {
+					return a, nil
+				}
+				if strings.Contains(n, "macos-"+goarch) && strings.HasSuffix(n, ".zip") {
+					return a, nil
+				}
+			case "windows":
+				if strings.HasPrefix(n, "polywire-desktop-") && strings.Contains(n, "windows-"+goarch) && strings.HasSuffix(n, ".zip") {
+					return a, nil
+				}
+			case "linux":
+				if strings.HasPrefix(n, "polywire-desktop-") && strings.Contains(n, "linux-"+goarch) && strings.HasSuffix(n, ".tar.gz") {
+					return a, nil
+				}
 			}
+			continue
+		}
+		// CLI releases are per-arch .tar.gz archives named polywire-<ver>-<os>-<arch>.tar.gz.
+		if strings.HasPrefix(n, "polywire-") && !strings.HasPrefix(n, "polywire-desktop-") &&
+			strings.Contains(n, goos+"-"+goarch) && strings.HasSuffix(n, ".tar.gz") {
+			return a, nil
 		}
 	}
-	return Asset{}, fmt.Errorf("no update asset for %s/%s", goos, goarch)
+	return Asset{}, fmt.Errorf("no %s update asset for %s/%s", flavor, goos, goarch)
 }
 
 func normalizeVersion(v string) string {

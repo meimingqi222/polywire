@@ -73,18 +73,37 @@ func TestNewer(t *testing.T) {
 
 func TestSelectAsset(t *testing.T) {
 	assets := []Asset{
-		{Name: "polywire-0.2.1-darwin-universal2.zip"},
-		{Name: "polywire-0.2.1-linux-amd64.tar.gz"},
-		{Name: "polywire-0.2.1-windows-amd64.zip"},
+		{Name: "polywire-0.1.0-darwin-arm64.tar.gz"},
+		{Name: "polywire-0.1.0-darwin-amd64.tar.gz"},
+		{Name: "Polywire-0.1.0-macos-universal2.zip"},
+		{Name: "polywire-0.1.0-linux-amd64.tar.gz"},
+		{Name: "polywire-desktop-0.1.0-linux-amd64.tar.gz"},
+		{Name: "polywire-0.1.0-windows-amd64.tar.gz"},
+		{Name: "polywire-desktop-0.1.0-windows-amd64.zip"},
 	}
-	if a, err := SelectAsset(assets, "darwin", "arm64", ""); err != nil || a.Name != "polywire-0.2.1-darwin-universal2.zip" {
-		t.Fatalf("darwin: %+v %v", a, err)
+	cases := []struct {
+		goos, goarch, flavor, want string
+	}{
+		{"darwin", "arm64", "", "polywire-0.1.0-darwin-arm64.tar.gz"},
+		{"darwin", "arm64", "cli", "polywire-0.1.0-darwin-arm64.tar.gz"},
+		{"darwin", "amd64", "cli", "polywire-0.1.0-darwin-amd64.tar.gz"},
+		{"darwin", "arm64", "desktop", "Polywire-0.1.0-macos-universal2.zip"},
+		{"linux", "amd64", "", "polywire-0.1.0-linux-amd64.tar.gz"},
+		{"linux", "amd64", "desktop", "polywire-desktop-0.1.0-linux-amd64.tar.gz"},
+		{"windows", "amd64", "cli", "polywire-0.1.0-windows-amd64.tar.gz"},
+		{"windows", "amd64", "desktop", "polywire-desktop-0.1.0-windows-amd64.zip"},
 	}
-	if a, err := SelectAsset(assets, "linux", "amd64", ""); err != nil || a.Name != "polywire-0.2.1-linux-amd64.tar.gz" {
-		t.Fatalf("linux: %+v %v", a, err)
+	for _, c := range cases {
+		a, err := SelectAsset(assets, c.goos, c.goarch, c.flavor)
+		if err != nil || a.Name != c.want {
+			t.Fatalf("SelectAsset(%s,%s,%s) = %+v, %v; want %s", c.goos, c.goarch, c.flavor, a, err, c.want)
+		}
 	}
 	if _, err := SelectAsset(assets, "linux", "arm64", ""); err == nil {
 		t.Fatal("expected missing asset error")
+	}
+	if _, err := SelectAsset(assets, "windows", "arm64", "cli"); err == nil {
+		t.Fatal("expected missing Windows arm64 CLI asset error")
 	}
 }
 
