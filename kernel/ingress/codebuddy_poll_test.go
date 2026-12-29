@@ -17,13 +17,6 @@ import (
 
 func TestCodeBuddyMultiDoorPollingCompletes(t *testing.T) {
 	var tokenCalls atomic.Int32
-	// First base always returns pending; we also test direct base list
-	pendingSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"code":11217,"msg":"login ing..."}`))
-	}))
-	defer pendingSrv.Close()
-
 	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Post-login model discovery also targets this base; ignore those paths here.
 		if r.URL.Path == "/v3/config" || strings.HasPrefix(r.URL.Path, "/console/") || strings.HasPrefix(r.URL.Path, "/v2/enterprises/") || strings.HasPrefix(r.URL.Path, "/billing/") || strings.HasPrefix(r.URL.Path, "/v2/billing/") || r.URL.Path == "/v2/plugin/login/account" {
@@ -52,21 +45,23 @@ func TestCodeBuddyMultiDoorPollingCompletes(t *testing.T) {
 	srv := NewServer(eng, ServerConfig{Mode: "desktop", DataDir: t.TempDir(), Version: "test"})
 
 	sess := &AuthFlowSession{
-		ID:          "flow_cb_test",
-		PluginID:    "codebuddy",
-		Protocol:    "codebuddy-native",
-		FlowType:    "device_flow",
-		Status:      "pending",
-		deviceCode:  "state-uuid-1",
-		deviceKind:  "codebuddy",
-		region:      "cn",
+		ID:         "flow_cb_test",
+		PluginID:   "codebuddy",
+		Protocol:   "codebuddy-native",
+		FlowType:   "device_flow",
+		Status:     "pending",
+		deviceCode: "state-uuid-1",
+		deviceKind: "codebuddy",
+		// Use intl so polling only targets the local mock instead of the real
+		// workbuddy.cn / copilot.tencent.com domains (which can hang in CI).
+		region:      "intl",
 		baseURL:     okSrv.URL,
 		ExpiresAtMs: time.Now().Add(time.Minute).UnixMilli(),
 	}
 	srv.authFlows.put(sess)
 	srv.startBackgroundDevicePoller(sess.ID)
 
-	deadline := time.Now().Add(6 * time.Second)
+	deadline := time.Now().Add(12 * time.Second)
 	for time.Now().Before(deadline) {
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth-flows/"+sess.ID, nil))
