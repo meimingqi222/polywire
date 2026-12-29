@@ -219,12 +219,12 @@ function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChang
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
         </div>
       </div>
-      <div className="form-row" style={{ alignItems: "flex-start" }}>
+      <div className="form-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
         <div>
           <span className="form-row-label">覆盖全局策略</span>
           <span className="form-row-hint">推荐保持「跟随全局」；只有这个连接需要特殊行为时才修改</span>
         </div>
-        <div className="form-row-control" style={{ display: "grid", gridTemplateColumns: "auto 190px", gap: "8px 10px", alignItems: "center" }}>
+        <div className="form-row-control" style={{ display: "grid", gridTemplateColumns: "64px minmax(180px, 240px)", gap: "8px 10px", alignItems: "center", justifyContent: "end" }}>
           <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>账号策略</span>
           <select className="input" style={{ width: "100%" }} value={strategy} onChange={(e) => setStrategy(e.target.value)}>
             <option value="">跟随全局（推荐）</option>
