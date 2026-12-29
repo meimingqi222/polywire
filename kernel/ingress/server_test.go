@@ -214,6 +214,49 @@ func TestControlPlaneAndDataPlaneEndToEnd(t *testing.T) {
 		t.Fatalf("concurrency hot-config failed: %+v", concOut)
 	}
 
+	// 8b. Hot-configure cache affinity / multi-account routing and credential scheduling.
+	rRouting := doReq(http.MethodPatch, "/api/v1/config/routing", "sk-admin", map[string]any{
+		"strategy":             "round-robin",
+		"affinity":             "turn",
+		"sessionAffinity":      true,
+		"sessionAffinityTtlMs": 60000,
+	})
+	var routingOut map[string]any
+	_ = json.NewDecoder(rRouting.Body).Decode(&routingOut)
+	rRouting.Body.Close()
+	if routingOut["strategy"] != "round-robin" || routingOut["affinity"] != "turn" {
+		t.Fatalf("routing hot-config failed: %+v", routingOut)
+	}
+
+	conn, ok := cs.Get(flowResp.ConnectionID)
+	if !ok || len(conn.Credentials) == 0 {
+		t.Fatalf("created connection missing credentials: %+v", conn)
+	}
+	credID := conn.Credentials[0].ID
+	rCred := doReq(http.MethodPatch, "/api/v1/connections/"+flowResp.ConnectionID+"/credentials/"+credID, "sk-admin", map[string]any{
+		"priority": 2,
+		"weight":   3,
+	})
+	var credOut map[string]any
+	_ = json.NewDecoder(rCred.Body).Decode(&credOut)
+	rCred.Body.Close()
+	if int(credOut["priority"].(float64)) != 2 || int(credOut["weight"].(float64)) != 3 {
+		t.Fatalf("credential scheduling patch failed: %+v", credOut)
+	}
+	rConnPatch := doReq(http.MethodPatch, "/api/v1/connections/"+flowResp.ConnectionID, "sk-admin", map[string]any{
+		"priority": 1,
+		"weight":   2,
+		"metadata": map[string]any{"routingStrategy": "round-robin", "affinity": "session"},
+	})
+	rConnPatch.Body.Close()
+	if rConnPatch.StatusCode != http.StatusOK {
+		t.Fatalf("connection scheduling patch failed: %d", rConnPatch.StatusCode)
+	}
+	conn, _ = cs.Get(flowResp.ConnectionID)
+	if conn.Priority != 1 || conn.Weight != 2 || conn.Metadata["routingStrategy"] != "round-robin" || conn.Metadata["affinity"] != "session" {
+		t.Fatalf("connection scheduling/metadata not persisted in memory: %+v", conn)
+	}
+
 	// 9. copilot-api v2 migration dry-run preview
 	rMig := doReq(http.MethodPost, "/api/v1/migrate/copilot-api", "sk-admin", map[string]any{
 		"apply": false,

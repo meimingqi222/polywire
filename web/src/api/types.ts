@@ -190,8 +190,20 @@ export interface RoutingGroup {
   alias: string
   models: string[]
   strategy?: string
+  affinity?: string
   enabled: boolean
   description?: string
+  updatedAt?: number
+}
+
+
+export interface RoutingConfig {
+  strategy: "quota" | "round-robin" | "fill-first" | "least-used" | string
+  sessionAffinity: boolean
+  affinity: "session" | "turn" | "auto" | "off" | string
+  sessionAffinityTtlMs: number
+  quotaLowShare?: number
+  quotaSpentShare?: number
   updatedAt?: number
 }
 

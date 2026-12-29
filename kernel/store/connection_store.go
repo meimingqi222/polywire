@@ -330,9 +330,6 @@ func (s *ConnectionStore) ImportJSON(raw []byte, replace bool) error {
 	}
 	for i := range env.Connections {
 		conn := env.Connections[i]
-		if conn.Priority == 0 {
-			conn.Priority = 10
-		}
 		if conn.Weight <= 0 {
 			conn.Weight = 1
 		}
@@ -530,6 +527,33 @@ func (s *ConnectionStore) MarkCredentialAuthError(connID, credID string, status 
 			return
 		}
 	}
+}
+
+// UpdateCredentialScheduling atomically updates credential-level priority/weight.
+func (s *ConnectionStore) UpdateCredentialScheduling(connID, credID string, priority, weight *int) (*ApiCredential, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.connections[connID]
+	if !ok {
+		return nil, false
+	}
+	for i := range c.Credentials {
+		if c.Credentials[i].ID != credID {
+			continue
+		}
+		if priority != nil {
+			c.Credentials[i].Priority = *priority
+		}
+		if weight != nil && *weight > 0 {
+			c.Credentials[i].Weight = *weight
+		}
+		now := time.Now().UnixMilli()
+		c.Credentials[i].UpdatedAt = now
+		c.UpdatedAt = now
+		cp := cloneCredential(&c.Credentials[i])
+		return &cp, true
+	}
+	return nil, false
 }
 
 // UpdateCredentialQuota atomically replaces a credential's quota snapshot.

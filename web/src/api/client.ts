@@ -15,6 +15,7 @@ import type {
   GatewayAuthStatus,
   LogConfig,
   UpdateCheckResponse,
+  RoutingConfig,
   RoutingGroup,
   StatsBucket,
   StatsOverview,
@@ -203,6 +204,19 @@ export const api = {
     request<{ models: ModelStats[] }>(`/api/v1/stats/models?hours=${hours}`),
   recentLogs: (limit = 100) =>
     request<{ logs: RequestLogEntry[] }>(`/api/v1/logs/requests?limit=${limit}`),
+
+  getRoutingConfig: () => request<RoutingConfig>("/api/v1/config/routing"),
+  patchRoutingConfig: (patch: Partial<RoutingConfig>) =>
+    request<RoutingConfig>("/api/v1/config/routing", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  patchCredentialScheduling: (connId: string, credId: string, patch: { priority?: number; weight?: number }) =>
+    request<import("./types").ApiCredential>(
+      `/api/v1/connections/${encodeURIComponent(connId)}/credentials/${encodeURIComponent(credId)}`,
+      { method: "PATCH", body: JSON.stringify(patch) },
+    ),
 
   getConcurrency: () => request<QueueStats>("/api/v1/config/concurrency"),
   patchConcurrency: (cfg: {

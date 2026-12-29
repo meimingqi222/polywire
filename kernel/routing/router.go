@@ -26,6 +26,7 @@ type RouteTarget struct {
 	IsWildcard         bool
 	IsTranslated       bool
 	TranslationOrder   int // Lower is preferred when multiple translated endpoints exist on one connection
+	GroupOrder         int // Routing-group candidate chain position; 0 for direct model calls
 }
 
 // endpointFallbackOrder defines cross-wire translation priority matching copilot-api's resolveEndpoints.

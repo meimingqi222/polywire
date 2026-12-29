@@ -16,6 +16,7 @@ type RoutingGroup struct {
 	Alias       string   `json:"alias"`
 	Models      []string `json:"models"`
 	Strategy    string   `json:"strategy,omitempty"` // "priority" (default) | "round-robin"
+	Affinity    string   `json:"affinity,omitempty"` // routing group affinity override: session/turn/auto/off/inherit
 	Enabled     bool     `json:"enabled"`
 	Description string   `json:"description,omitempty"`
 	UpdatedAt   int64    `json:"updatedAt,omitempty"`
@@ -134,8 +135,17 @@ func (s *RoutingGroupStore) Delete(id string) bool {
 // ResolveAlias expands a virtual model alias to its candidate model chain if an enabled group matches.
 // When Strategy is "round-robin", the candidate chain rotates on each call while preserving full fallback.
 func (s *RoutingGroupStore) ResolveAlias(modelID string) []string {
-	if s == nil {
+	_, models, ok := s.ResolveAliasGroup(modelID)
+	if !ok {
 		return nil
+	}
+	return models
+}
+
+// ResolveAliasGroup returns the matching group alongside its expanded model chain.
+func (s *RoutingGroupStore) ResolveAliasGroup(modelID string) (RoutingGroup, []string, bool) {
+	if s == nil {
+		return RoutingGroup{}, nil, false
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -152,11 +162,11 @@ func (s *RoutingGroupStore) ResolveAlias(modelID string) []string {
 				for i := 0; i < n; i++ {
 					cp[i] = g.Models[(offset+i)%n]
 				}
-				return cp
+			} else {
+				copy(cp, g.Models)
 			}
-			copy(cp, g.Models)
-			return cp
+			return g, cp, true
 		}
 	}
-	return nil
+	return RoutingGroup{}, nil, false
 }

@@ -170,8 +170,16 @@ func TestOAuthStateStrictValidationAndLoopbackExpiry(t *testing.T) {
 		t.Fatalf("loopback listener on port %d was not released after expiry", port)
 	}
 	_ = rebound.Close()
-	if snap, _ := srv.authFlows.get(loopSess.ID); snap.Status != "failed" {
-		t.Fatalf("expected expired loopback session marked failed, got %s", snap.Status)
+	statusDeadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		snap, _ := srv.authFlows.get(loopSess.ID)
+		if snap.Status == "failed" {
+			break
+		}
+		if time.Now().After(statusDeadline) {
+			t.Fatalf("expected expired loopback session marked failed, got %s", snap.Status)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// 3. Command Code loopback_post rejects payload missing state

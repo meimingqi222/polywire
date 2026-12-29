@@ -141,6 +141,146 @@ function QuotaCell({ conn }: { conn: ProviderConnection }) {
   )
 }
 
+
+function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChanged: () => void }) {
+  const [priority, setPriority] = useState(String(conn.priority ?? 10))
+  const [weight, setWeight] = useState(String(conn.weight || 1))
+  const [strategy, setStrategy] = useState(String(conn.metadata?.routingStrategy || ""))
+  const [affinity, setAffinity] = useState(String(conn.metadata?.affinity || ""))
+  const [credDrafts, setCredDrafts] = useState<Record<string, { priority: string; weight: string }>>({})
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    setPriority(String(conn.priority ?? 10))
+    setWeight(String(conn.weight || 1))
+    setStrategy(String(conn.metadata?.routingStrategy || ""))
+    setAffinity(String(conn.metadata?.affinity || ""))
+    const next: Record<string, { priority: string; weight: string }> = {}
+    for (const cred of conn.credentials) {
+      next[cred.id] = { priority: String(cred.priority ?? 0), weight: String(cred.weight || 1) }
+    }
+    setCredDrafts(next)
+  }, [conn.id])
+
+  const saveConnection = async () => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      await api.patchConnection(conn.id, {
+        priority: Number(priority),
+        weight: Math.max(1, Number(weight) || 1),
+        metadata: { ...(conn.metadata || {}), routingStrategy: strategy, affinity },
+      })
+      setMsg("连接优先级已保存")
+      onChanged()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveCredential = async (credId: string) => {
+    const draft = credDrafts[credId]
+    if (!draft) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      await api.patchCredentialScheduling(conn.id, credId, {
+        priority: Number(draft.priority),
+        weight: Math.max(1, Number(draft.weight) || 1),
+      })
+      setMsg("凭据调度参数已保存")
+      onChanged()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="detail-card">
+      <div className="detail-card-head">
+        <h3 className="detail-card-title">多账号调度</h3>
+        <span className="detail-card-note">优先级数字越小越先使用；权重决定同级轮转比例</span>
+      </div>
+      <div className="form-row">
+        <div>
+          <span className="form-row-label">连接优先级 / 权重</span>
+          <span className="form-row-hint">例如优先级 1 会先于 10；权重 3:1 约分配 75%:25%</span>
+        </div>
+        <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <input type="number" className="input mono" style={{ width: 72 }} value={priority} onChange={(e) => setPriority(e.target.value)} />
+          <input type="number" min={1} className="input mono" style={{ width: 72 }} value={weight} onChange={(e) => setWeight(e.target.value)} />
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
+        </div>
+      </div>
+      <div className="form-row">
+        <div>
+          <span className="form-row-label">连接策略 / 会话亲和覆盖</span>
+          <span className="form-row-hint">同层多个连接声明不一致时自动回退全局配置</span>
+        </div>
+        <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <select className="input" style={{ width: 128 }} value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+            <option value="">跟随全局</option>
+            <option value="quota">quota</option>
+            <option value="round-robin">round-robin</option>
+            <option value="fill-first">fill-first</option>
+            <option value="least-used">least-used</option>
+          </select>
+          <select className="input" style={{ width: 105 }} value={affinity} onChange={(e) => setAffinity(e.target.value)}>
+            <option value="">跟随全局</option>
+            <option value="session">session</option>
+            <option value="turn">turn</option>
+            <option value="auto">auto</option>
+            <option value="off">off</option>
+          </select>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
+        </div>
+      </div>
+      {conn.credentials.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          {conn.credentials.map((cred, idx) => {
+            const draft = credDrafts[cred.id] || { priority: String(cred.priority ?? 0), weight: String(cred.weight || 1) }
+            const label = cred.account?.customName || cred.account?.email || cred.account?.displayName || cred.label || `凭据 ${idx + 1}`
+            return (
+              <div className="form-row" key={cred.id} style={{ minHeight: 42 }}>
+                <div>
+                  <span className="form-row-label">{label}</span>
+                  <span className="form-row-hint mono">{cred.status || "ready"}</span>
+                </div>
+                <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input
+                    type="number"
+                    className="input mono"
+                    style={{ width: 66 }}
+                    title="凭据优先级"
+                    value={draft.priority}
+                    onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, priority: e.target.value } }))}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    className="input mono"
+                    style={{ width: 66 }}
+                    title="凭据权重"
+                    value={draft.weight}
+                    onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, weight: e.target.value } }))}
+                  />
+                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void saveCredential(cred.id)}>保存</button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {msg && <div className="detail-card-foot">{msg}</div>}
+    </div>
+  )
+}
+
 export function ConnectionsView({
   connections,
   plugins,
@@ -602,6 +742,8 @@ export function ConnectionsView({
             </div>
           </div>
         </div>
+
+        <SchedulingCard conn={c} onChanged={onChanged} />
 
         <div className="detail-card">
           <div className="detail-card-head">
