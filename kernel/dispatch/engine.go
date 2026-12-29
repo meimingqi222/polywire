@@ -379,7 +379,11 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				defer res.Close()
 				var ttftMs int64
 				mw := &firstWriteObserver{w: w, start: startedAt, ttftMs: &ttftMs}
-				capWriter := &captureWriter{w: mw, max: captureLimit(req)}
+				captureProbe := 0
+				if req.SourceEndpoint == "responses" {
+					captureProbe = 8192
+				}
+				capWriter := &captureWriter{w: mw, max: captureLimit(req), headMax: captureProbe}
 				werr := origWrite(capWriter, flusher)
 				if req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
 					e.bindResponseContinuation(req.UserID, responseIDFromStreamHead(capWriter.head.Bytes()), target)
@@ -695,14 +699,14 @@ type captureWriter struct {
 	w         io.Writer
 	buf       bytes.Buffer
 	head      bytes.Buffer
+	headMax   int
 	max       int
 	truncated bool
 }
 
 func (c *captureWriter) Write(p []byte) (int, error) {
-	const responseProbeBytes = 8192
-	if c.head.Len() < responseProbeBytes {
-		remain := responseProbeBytes - c.head.Len()
+	if c.headMax > 0 && c.head.Len() < c.headMax {
+		remain := c.headMax - c.head.Len()
 		if len(p) <= remain {
 			c.head.Write(p)
 		} else {

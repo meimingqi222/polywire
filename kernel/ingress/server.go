@@ -672,7 +672,10 @@ func (s *Server) handlePatchConnection(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.engine.Store.Upsert(*existing)
-	_ = s.engine.Store.Save()
+	if err := s.engine.Store.Save(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, store.RedactForPublic(*existing))
 }
 
@@ -698,7 +701,10 @@ func (s *Server) handlePatchCredential(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not_found", "credential not found")
 		return
 	}
-	_ = s.engine.Store.Save()
+	if err := s.engine.Store.Save(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	if cred.Value != "" {
 		cred.Value = "***"
 	}
@@ -712,7 +718,10 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 		writeJSONError(w, http.StatusNotFound, "not_found_error", "connection not found")
 		return
 	}
-	_ = s.engine.Store.Save()
+	if err := s.engine.Store.Save(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -867,7 +876,10 @@ func (s *Server) handleUpsertRoutingGroup(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.engine.RoutingGroups.Upsert(g)
-	_ = s.engine.RoutingGroups.Save()
+	if err := s.engine.RoutingGroups.Save(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, g)
 }
 
@@ -876,7 +888,10 @@ func (s *Server) handleDeleteRoutingGroup(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusNotFound, "not_found_error", "routing group not found")
 		return
 	}
-	_ = s.engine.RoutingGroups.Save()
+	if err := s.engine.RoutingGroups.Save(); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1182,7 +1197,10 @@ func (s *Server) handleMigrateCopilotAPI(w http.ResponseWriter, r *http.Request)
 			writeJSONError(w, http.StatusInternalServerError, "migration_error", err.Error())
 			return
 		}
-		_ = s.engine.Store.Save()
+		if err := s.engine.Store.Save(); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "storage_error", err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"applied":              req.Apply,

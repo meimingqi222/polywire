@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -409,5 +410,42 @@ func TestBodyLimitHeaderSanitizationEmbeddingsAndHostInjectionDefense(t *testing
 	}
 	if strings.Contains(snipRec.Body.String(), "evil.attacker.example") || strings.Contains(snipRec.Body.String(), "javascript://") {
 		t.Fatalf("Host / X-Forwarded-Proto injection leaked into client snippets: %s", snipRec.Body.String())
+	}
+}
+
+func TestCredentialSchedulingPatchReportsStorageFailure(t *testing.T) {
+	tmp := t.TempDir()
+	blocker := filepath.Join(tmp, "blocker")
+	if err := os.WriteFile(blocker, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cs := store.NewConnectionStore(filepath.Join(blocker, "connections.json"))
+	cs.Upsert(store.ProviderConnection{
+		ID:       "conn-storage",
+		Protocol: "openai-compatible",
+		Enabled:  true,
+		Credentials: []store.ApiCredential{{
+			ID:      "cred-storage",
+			Enabled: true,
+		}},
+	})
+	eng := dispatch.NewEngine(cs, pluginbus.NewRegistry(), nil)
+	sec := security.NewManager(security.Config{Mode: "server", MasterAPIKey: "sk-master", AdminKey: "sk-admin"})
+	srv := httptest.NewServer(ingress.NewServer(eng, ingress.ServerConfig{Mode: "server", Security: sec}))
+	defer srv.Close()
+
+	req, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/v1/connections/conn-storage/credentials/cred-storage", strings.NewReader(`{"priority":2}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer sk-admin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected storage failure status 500, got %d", resp.StatusCode)
 	}
 }
