@@ -129,6 +129,11 @@ func appendTurn(out []turn, role string, content any, isTool bool) []turn {
 func extractTurns(payload map[string]any) []turn {
 	out := make([]turn, 0)
 	for _, key := range []string{"messages", "input"} {
+		if key == "input" {
+			if text := asString(payload[key]); text != "" {
+				return appendTurn(out, "user", text, false)
+			}
+		}
 		for _, item := range asArray(payload[key]) {
 			m := asMap(item)
 			if m == nil {

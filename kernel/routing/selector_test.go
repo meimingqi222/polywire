@@ -300,3 +300,13 @@ func TestExtractSessionIDsUsesPreviousResponseAsExactContinuation(t *testing.T) 
 		t.Fatalf("expected exact continuation session, got %q", ids.PrimaryID)
 	}
 }
+
+func TestExtractSessionIDsHashesStringResponsesInput(t *testing.T) {
+	ids := ExtractSessionIDs(nil, []byte(`{"input":"hello responses"}`))
+	if !strings.HasPrefix(ids.PrimaryID, "polywire:conv:") {
+		t.Fatalf("expected string input conversation hash, got %q", ids.PrimaryID)
+	}
+	if ids.TurnKey == "" {
+		t.Fatal("expected string input turn key")
+	}
+}
