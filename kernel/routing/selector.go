@@ -55,6 +55,7 @@ func sameLaneTier(a, b RouteTarget) bool {
 	return a.IsWildcard == b.IsWildcard &&
 		a.GroupOrder == b.GroupOrder &&
 		a.ConnectionPriority == b.ConnectionPriority &&
+		a.CredentialPriority == b.CredentialPriority &&
 		a.IsTranslated == b.IsTranslated &&
 		a.TranslationOrder == b.TranslationOrder
 }

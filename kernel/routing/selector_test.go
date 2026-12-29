@@ -211,3 +211,17 @@ func TestTurnHashStillChangesAfterLongPrefix(t *testing.T) {
 		t.Fatal("turn key must change when the latest user turn changes beyond the truncated prefix")
 	}
 }
+
+func TestAffinityDoesNotCrossCredentialPriority(t *testing.T) {
+	preferred := target("conn-a", "cred-preferred", 10, 1, 0, 1)
+	lower := target("conn-a", "cred-lower", 10, 99, 5, 99)
+	targets := []RouteTarget{preferred, lower}
+	aff := NewAffinityStore()
+	cfg := DefaultSettings()
+	cacheKey := SessionCacheKey("s1", "m", "any", "")
+	aff.Set(cacheKey, SessionAffinityKey("s1", ""), LaneAuthKey(lower.ConnectionID, lower.CredentialID), "m", "", cfg.SessionAffinityTtlMs)
+	plan := PrepareTargets(targets, nil, cfg, aff, AffinityInput{SessionID: "s1", Scope: "m"})
+	if got := firstLane(plan); got != LaneAuthKey(preferred.ConnectionID, preferred.CredentialID) {
+		t.Fatalf("affinity must not bypass credential priority, got %q", got)
+	}
+}
