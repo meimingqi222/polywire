@@ -175,9 +175,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			seenTarget := make(map[targetDedupKey]struct{})
 			for candidateIdx, candidateModel := range expanded {
 				for _, t := range routing.BuildAndRankTargets(conns, e.Bus, candidateModel, req.SourceEndpoint, nowMs) {
-					if matchedGroup.Strategy != "round-robin" {
-						t.GroupOrder = candidateIdx
-					}
+					t.GroupOrder = candidateIdx
 					dk := targetDedupKey{t.ConnectionID, t.CredentialID, t.UpstreamModelID, t.Endpoint}
 					if _, dup := seenTarget[dk]; dup {
 						continue
