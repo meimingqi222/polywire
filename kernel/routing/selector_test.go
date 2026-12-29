@@ -310,3 +310,14 @@ func TestExtractSessionIDsHashesStringResponsesInput(t *testing.T) {
 		t.Fatal("expected string input turn key")
 	}
 }
+
+func TestExtractSessionIDsUsesMetadataUserIDForms(t *testing.T) {
+	ids := ExtractSessionIDs(nil, []byte(`{"metadata":{"user_id":"{\"session_id\":\"json-session\"}"},"messages":[{"role":"user","content":"hello"}]}`))
+	if ids.PrimaryID != "json-session" {
+		t.Fatalf("expected JSON metadata session, got %q", ids.PrimaryID)
+	}
+	ids = ExtractSessionIDs(nil, []byte(`{"metadata":{"user_id":"plain-user"},"messages":[{"role":"user","content":"hello"}]}`))
+	if ids.PrimaryID != "plain-user" {
+		t.Fatalf("expected plain metadata user id, got %q", ids.PrimaryID)
+	}
+}

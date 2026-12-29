@@ -287,8 +287,19 @@ func ExtractSessionIDs(headers http.Header, rawBody []byte) SessionIDs {
 	}
 	meta := asMap(payload["metadata"])
 	userID := ""
-	if match := claudeSessionSuffix.FindStringSubmatch(asString(meta["user_id"])); len(match) == 2 {
+	metadataUserID := asString(meta["user_id"])
+	if match := claudeSessionSuffix.FindStringSubmatch(metadataUserID); len(match) == 2 {
 		userID = match[1]
+	} else if strings.HasPrefix(metadataUserID, "{") {
+		var parsed struct {
+			SessionID string `json:"session_id"`
+		}
+		if json.Unmarshal([]byte(metadataUserID), &parsed) == nil {
+			userID = strings.TrimSpace(parsed.SessionID)
+		}
+	}
+	if userID == "" {
+		userID = metadataUserID
 	}
 	primary := ""
 	if v := asString(payload["previous_response_id"]); v != "" {
