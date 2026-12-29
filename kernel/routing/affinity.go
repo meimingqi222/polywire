@@ -192,19 +192,19 @@ func (s *AffinityStore) InvalidateAuth(authKey string) {
 	}
 }
 
-func (s *AffinityStore) NoteCacheRead(authKey string, tokens int64) {
-	if s == nil || authKey == "" || tokens <= 0 {
+func (s *AffinityStore) NoteCacheRead(cacheKey, authKey string, tokens int64) {
+	if s == nil || cacheKey == "" || authKey == "" || tokens <= 0 {
 		return
 	}
 	now := nowMs()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, e := range s.entries {
-		if e.AuthKey == authKey {
-			e.LastCacheRead = tokens
-			e.LastAnswerMs = now
-		}
+	e := s.entries[cacheKey]
+	if e == nil || e.AuthKey != authKey {
+		return
 	}
+	e.LastCacheRead = tokens
+	e.LastAnswerMs = now
 }
 
 func (s *AffinityStore) Clear() {

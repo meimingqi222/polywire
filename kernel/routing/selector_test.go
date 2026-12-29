@@ -253,3 +253,20 @@ func TestFailoverDoesNotPutLaneFallbackBeforeOtherPreferredRoutes(t *testing.T) 
 		t.Fatalf("wrong failover order\n got: %v\nwant: %v", got, want)
 	}
 }
+
+func TestCacheEvidenceIsScopedToSessionEntry(t *testing.T) {
+	aff := NewAffinityStore()
+	cfg := DefaultSettings()
+	key1 := SessionCacheKey("s1", "m", "any", "")
+	key2 := SessionCacheKey("s2", "m", "any", "")
+	auth := "conn-a::cred-a"
+	aff.Set(key1, SessionAffinityKey("s1", ""), auth, "m", "", cfg.SessionAffinityTtlMs)
+	aff.Set(key2, SessionAffinityKey("s2", ""), auth, "m", "", cfg.SessionAffinityTtlMs)
+	aff.NoteCacheRead(key1, auth, 2048)
+	if got := aff.entries[key1].LastCacheRead; got != 2048 {
+		t.Fatalf("expected cache evidence on first session, got %d", got)
+	}
+	if got := aff.entries[key2].LastCacheRead; got != 0 {
+		t.Fatalf("cache evidence leaked to another session: %d", got)
+	}
+}

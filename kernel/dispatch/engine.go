@@ -322,7 +322,26 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			}
 		}
 
-		res, translationMs, err := e.invokeTarget(ctx, req, target, *conn, cred, plugin.Transport())
+		attemptReq := req
+		if req.Stream && plan.AffinityOn && plan.AffinityMode == routing.AffinityAuto && plan.CacheKey != "" {
+			reqWithUsageObserver := *req
+			lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
+			cacheKey := plan.CacheKey
+			prevObserve := reqWithUsageObserver.observeFrame
+			reqWithUsageObserver.observeFrame = func(frame wire.SSEFrame) {
+				if prevObserve != nil {
+					prevObserve(frame)
+				}
+				var usage DispatchMetric
+				applyUsageFromJSON(frame.Data, &usage)
+				if usage.CacheReadTokens > 0 {
+					e.Affinity.NoteCacheRead(cacheKey, lane, int64(usage.CacheReadTokens))
+				}
+			}
+			attemptReq = &reqWithUsageObserver
+		}
+
+		res, translationMs, err := e.invokeTarget(ctx, attemptReq, target, *conn, cred, plugin.Transport())
 
 		// Reactive single retry on 401/403 when plugin supports Auth refresh
 		if err != nil && e.Refresher != nil && plugin.Auth() != nil {
@@ -330,7 +349,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			if errors.As(err, &upErr) && (upErr.StatusCode == http.StatusUnauthorized || upErr.StatusCode == http.StatusForbidden) {
 				if refreshed, rerr := e.Refresher.EnsureFresh(ctx, *conn, cred, plugin, true); rerr == nil && refreshed.Value != "" {
 					cred = refreshed
-					res, translationMs, err = e.invokeTarget(ctx, req, target, *conn, cred, plugin.Transport())
+					res, translationMs, err = e.invokeTarget(ctx, attemptReq, target, *conn, cred, plugin.Transport())
 				}
 			}
 		}
@@ -340,7 +359,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			commitAffinity(target)
 			if !res.Stream {
 				releaseSlot()
-				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, translationMs)
+				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, translationMs, plan.CacheKey)
 				return res, nil
 			}
 			// Streaming: bind releaseSlot + stream body cleanup to res.Close() (idempotent via sync.Once)
@@ -368,7 +387,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 						errMsg = werr.Error()
 					}
 				}
-				e.emitMetric(startedAt, req, target, res.StatusCode, errMsg, capWriter.buf.Bytes(), res.Headers, capWriter.truncated, ttftMs, translationMs)
+				e.emitMetric(startedAt, req, target, res.StatusCode, errMsg, capWriter.buf.Bytes(), res.Headers, capWriter.truncated, ttftMs, translationMs, plan.CacheKey)
 				return werr
 			}
 			return res, nil
@@ -476,7 +495,13 @@ func (e *Engine) invokeTarget(
 		req = &attempt
 		turn = expanded
 		if storeAllowed || req.SocketHistory != nil {
-			req.observeFrame = func(frame wire.SSEFrame) { history.SnoopFrame(ctx, frame, turn) }
+			prevObserve := req.observeFrame
+			req.observeFrame = func(frame wire.SSEFrame) {
+				if prevObserve != nil {
+					prevObserve(frame)
+				}
+				history.SnoopFrame(ctx, frame, turn)
+			}
 		} else {
 			history = nil
 		}
@@ -506,6 +531,7 @@ func (e *Engine) emitMetric(
 	respTruncated bool,
 	ttftMs int64,
 	translationMs int64,
+	affinityCacheKeys ...string,
 ) {
 	m := DispatchMetric{
 		TimestampMs:    time.Now().UnixMilli(),
@@ -533,8 +559,8 @@ func (e *Engine) emitMetric(
 	if len(respBody) > 0 {
 		extractUsageIntoMetric(respBody, &m)
 	}
-	if e.Affinity != nil && m.CacheReadTokens > 0 {
-		e.Affinity.NoteCacheRead(routing.LaneAuthKey(target.ConnectionID, target.CredentialID), int64(m.CacheReadTokens))
+	if e.Affinity != nil && m.CacheReadTokens > 0 && len(affinityCacheKeys) > 0 {
+		e.Affinity.NoteCacheRead(affinityCacheKeys[0], routing.LaneAuthKey(target.ConnectionID, target.CredentialID), int64(m.CacheReadTokens))
 	}
 	if level == "none" || e.OnComplete == nil {
 		return
