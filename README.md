@@ -158,7 +158,7 @@ GET  /v2/models
 - 服务器模式可通过 `--api-key` / `POLYWIRE_API_KEY` 设置推理 Key，通过 `--admin-key` / `POLYWIRE_ADMIN_KEY` 设置控制面 Key。
 - 控制面 `/api/v1/*` 默认使用管理员 Key；桌面客户端在本机模式免登。
 - 请求日志支持采集力度与保留时长配置；`none` 会停止记录请求数据。
-- Google Gemini OAuth 不在仓库内内置客户端凭据；使用前请设置 `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET`（可使用 Gemini CLI 的 installed-app OAuth client），或改用 `gemini-compatible` + API Key。
+- Google Gemini OAuth 默认使用 Gemini CLI 的公开 installed-app OAuth client（与官方 `google-gemini/gemini-cli` 源码一致）；如需覆盖，可设置 `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET`，或改用 `gemini-compatible` + API Key。
 - 本项目的所有配置、凭证和统计都保存在本机数据目录，不会上传到第三方服务。
 
 ## 开发

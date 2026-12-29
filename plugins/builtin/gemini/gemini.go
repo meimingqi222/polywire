@@ -23,15 +23,26 @@ const (
 	DefaultGoogleTokenURL    = "https://oauth2.googleapis.com/token"
 )
 
-// Gemini OAuth client credentials are intentionally not embedded in the
-// repository. Provide them via environment variables (for example the Gemini
-// CLI installed-app OAuth client) or per-credential clientId/clientSecret.
+// Gemini CLI installed-app OAuth client. This is the public client shipped in
+// google-gemini/gemini-cli; Google's OAuth docs state that installed-app client
+// secrets are not treated as secrets. Environment variables can override it.
+const (
+	DefaultClientID     = "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com"
+	DefaultClientSecret = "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"
+)
+
 func ClientID() string {
-	return strings.TrimSpace(os.Getenv("GEMINI_OAUTH_CLIENT_ID"))
+	if v := strings.TrimSpace(os.Getenv("GEMINI_OAUTH_CLIENT_ID")); v != "" {
+		return v
+	}
+	return DefaultClientID
 }
 
 func ClientSecret() string {
-	return strings.TrimSpace(os.Getenv("GEMINI_OAUTH_CLIENT_SECRET"))
+	if v := strings.TrimSpace(os.Getenv("GEMINI_OAUTH_CLIENT_SECRET")); v != "" {
+		return v
+	}
+	return DefaultClientSecret
 }
 
 // Plugin implements Google Gemini Code Assist (`cloudcode-pa.googleapis.com`) native transport:
