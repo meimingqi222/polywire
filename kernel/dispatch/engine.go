@@ -322,26 +322,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			}
 		}
 
-		attemptReq := req
-		if req.Stream && plan.AffinityOn && plan.AffinityMode == routing.AffinityAuto && plan.CacheKey != "" {
-			reqWithUsageObserver := *req
-			lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
-			cacheKey := plan.CacheKey
-			prevObserve := reqWithUsageObserver.observeFrame
-			reqWithUsageObserver.observeFrame = func(frame wire.SSEFrame) {
-				if prevObserve != nil {
-					prevObserve(frame)
-				}
-				var usage DispatchMetric
-				applyUsageFromJSON(frame.Data, &usage)
-				if usage.CacheReadTokens > 0 {
-					e.Affinity.NoteCacheRead(cacheKey, lane, int64(usage.CacheReadTokens))
-				}
-			}
-			attemptReq = &reqWithUsageObserver
-		}
-
-		res, translationMs, err := e.invokeTarget(ctx, attemptReq, target, *conn, cred, plugin.Transport())
+		res, translationMs, err := e.invokeTarget(ctx, req, target, *conn, cred, plugin.Transport())
 
 		// Reactive single retry on 401/403 when plugin supports Auth refresh
 		if err != nil && e.Refresher != nil && plugin.Auth() != nil {
@@ -349,7 +330,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			if errors.As(err, &upErr) && (upErr.StatusCode == http.StatusUnauthorized || upErr.StatusCode == http.StatusForbidden) {
 				if refreshed, rerr := e.Refresher.EnsureFresh(ctx, *conn, cred, plugin, true); rerr == nil && refreshed.Value != "" {
 					cred = refreshed
-					res, translationMs, err = e.invokeTarget(ctx, attemptReq, target, *conn, cred, plugin.Transport())
+					res, translationMs, err = e.invokeTarget(ctx, req, target, *conn, cred, plugin.Transport())
 				}
 			}
 		}
@@ -379,14 +360,38 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				defer res.Close()
 				var ttftMs int64
 				mw := &firstWriteObserver{w: w, start: startedAt, ttftMs: &ttftMs}
-				captureProbe := 0
-				if req.SourceEndpoint == "responses" {
-					captureProbe = 8192
+				capWriter := &captureWriter{w: mw, max: captureLimit(req)}
+				watchAutoUsage := plan.AffinityOn && plan.AffinityMode == routing.AffinityAuto && plan.CacheKey != ""
+				watchResponseID := req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300
+				upstreamWriter := io.Writer(capWriter)
+				var scanWriter *sseScanWriter
+				if watchAutoUsage || watchResponseID {
+					lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
+					responseBound := false
+					scanWriter = &sseScanWriter{
+						w:      capWriter,
+						parser: sse.NewParser(),
+						onFrame: func(frame wire.SSEFrame) {
+							if watchResponseID && !responseBound {
+								if id := responseIDFromBody(frame.Data); id != "" {
+									responseBound = true
+									e.bindResponseContinuation(req.UserID, id, target)
+								}
+							}
+							if watchAutoUsage {
+								var usage DispatchMetric
+								applyUsageFromJSON(frame.Data, &usage)
+								if usage.CacheReadTokens > 0 {
+									e.Affinity.NoteCacheRead(plan.CacheKey, lane, int64(usage.CacheReadTokens))
+								}
+							}
+						},
+					}
+					upstreamWriter = scanWriter
 				}
-				capWriter := &captureWriter{w: mw, max: captureLimit(req), headMax: captureProbe}
-				werr := origWrite(capWriter, flusher)
-				if req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
-					e.bindResponseContinuation(req.UserID, responseIDFromStreamHead(capWriter.head.Bytes()), target)
+				werr := origWrite(upstreamWriter, flusher)
+				if scanWriter != nil {
+					scanWriter.Flush()
 				}
 				errMsg := ""
 				if werr != nil {
@@ -640,23 +645,6 @@ func responseIDFromBody(body []byte) string {
 	return ""
 }
 
-func responseIDFromStreamHead(head []byte) string {
-	for _, rawLine := range bytes.Split(head, []byte("\n")) {
-		line := bytes.TrimSpace(rawLine)
-		if !bytes.HasPrefix(line, []byte("data:")) {
-			continue
-		}
-		payload := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
-		if len(payload) == 0 || payload[0] != '{' || !bytes.Contains(payload, []byte("response")) {
-			continue
-		}
-		if id := responseIDFromBody(payload); id != "" {
-			return id
-		}
-	}
-	return ""
-}
-
 func (e *Engine) bindResponseContinuation(userID, responseID string, target routing.RouteTarget) {
 	if e.Affinity == nil || responseID == "" {
 		return
@@ -695,24 +683,35 @@ func captureLimit(req *Request) int {
 	return 65536
 }
 
+type sseScanWriter struct {
+	w       io.Writer
+	parser  *sse.Parser
+	onFrame func(wire.SSEFrame)
+}
+
+func (s *sseScanWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		for _, frame := range s.parser.Feed(p) {
+			s.onFrame(frame)
+		}
+	}
+	return s.w.Write(p)
+}
+
+func (s *sseScanWriter) Flush() {
+	for _, frame := range s.parser.Flush() {
+		s.onFrame(frame)
+	}
+}
+
 type captureWriter struct {
 	w         io.Writer
 	buf       bytes.Buffer
-	head      bytes.Buffer
-	headMax   int
 	max       int
 	truncated bool
 }
 
 func (c *captureWriter) Write(p []byte) (int, error) {
-	if c.headMax > 0 && c.head.Len() < c.headMax {
-		remain := c.headMax - c.head.Len()
-		if len(p) <= remain {
-			c.head.Write(p)
-		} else {
-			c.head.Write(p[:remain])
-		}
-	}
 	if c.max > 0 && c.buf.Len() < c.max {
 		remain := c.max - c.buf.Len()
 		if len(p) <= remain {
