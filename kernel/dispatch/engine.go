@@ -365,16 +365,16 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				watchResponseID := req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300
 				upstreamWriter := io.Writer(capWriter)
 				var scanWriter *sseScanWriter
+				streamResponseID := ""
 				if watchAutoUsage || watchResponseID {
 					lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
-					responseBound := false
 					scanWriter = &sseScanWriter{
 						w:      capWriter,
 						parser: sse.NewParser(),
 						onFrame: func(frame wire.SSEFrame) {
-							if watchResponseID && !responseBound {
+							if watchResponseID && streamResponseID == "" {
 								if id := responseIDFromBody(frame.Data); id != "" {
-									responseBound = true
+									streamResponseID = id
 									e.bindResponseContinuation(req.UserID, id, target)
 								}
 							}
@@ -392,6 +392,9 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				werr := origWrite(upstreamWriter, flusher)
 				if scanWriter != nil {
 					scanWriter.Flush()
+					if watchResponseID && streamResponseID != "" {
+						e.bindResponseContinuation(req.UserID, streamResponseID, target)
+					}
 				}
 				errMsg := ""
 				if werr != nil {

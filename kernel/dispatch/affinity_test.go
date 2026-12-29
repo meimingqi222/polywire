@@ -12,6 +12,7 @@ import (
 	"github.com/meimingqi222/polywire/kernel/dispatch"
 	"github.com/meimingqi222/polywire/kernel/pluginbus"
 	"github.com/meimingqi222/polywire/kernel/resilience"
+	"github.com/meimingqi222/polywire/kernel/routing"
 	"github.com/meimingqi222/polywire/kernel/store"
 	"github.com/meimingqi222/polywire/plugins/builtin/compat"
 	"github.com/meimingqi222/polywire/proto/pipeline"
@@ -129,6 +130,102 @@ func TestAffinityInvalidatesAndRebindsAfterUpstreamFailover(t *testing.T) {
 	dispatchSticky(t, engine)
 	if a.hits.Load() != 2 || b.hits.Load() != 2 {
 		t.Fatalf("rebound session should stay on account-b, hits a=%d b=%d", a.hits.Load(), b.hits.Load())
+	}
+}
+
+func TestResponsesContinuationBindingRenewsWhenLongStreamCompletes(t *testing.T) {
+	var aHits, bHits atomic.Int32
+	makeUpstream := func(hits *atomic.Int32) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["stream"] == true {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(": heartbeat\n\n" +
+					"event: response.created\n" +
+					"data: {\"type\":\"response.created\",\"response\":\n" +
+					"data: {\"id\":\"resp-long\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\n"))
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+				time.Sleep(80 * time.Millisecond)
+				_, _ = w.Write([]byte("event: response.completed\n" +
+					"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-long\",\"object\":\"response\",\"status\":\"completed\",\"output\":[]}}\n\n"))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "resp-followup", "object": "response", "status": "completed", "output": []any{}})
+		}))
+	}
+	a := makeUpstream(&aHits)
+	defer a.Close()
+	b := makeUpstream(&bHits)
+	defer b.Close()
+
+	cs := store.NewConnectionStore("")
+	for _, item := range []struct {
+		id  string
+		url string
+	}{
+		{"conn-resp-a", a.URL},
+		{"conn-resp-b", b.URL},
+	} {
+		cs.Upsert(store.ProviderConnection{
+			ID:          item.id,
+			Protocol:    "openai-responses-compatible",
+			BaseURL:     item.url,
+			Enabled:     true,
+			Priority:    1,
+			Weight:      1,
+			Models:      []store.ModelMapping{{PublicID: "gpt-5", UpstreamID: "gpt-5", Endpoints: []string{"responses"}, Enabled: true}},
+			Credentials: []store.ApiCredential{{ID: item.id + "-cred", Value: "sk-test", Enabled: true, Status: store.StatusReady}},
+		})
+	}
+	bus := pluginbus.NewRegistry()
+	if err := compat.RegisterAll(bus); err != nil {
+		t.Fatalf("register compat: %v", err)
+	}
+	engine := dispatch.NewEngine(cs, bus, nil)
+	settings := routing.NewSettingsStore("")
+	cfg := routing.DefaultSettings()
+	cfg.Strategy = routing.StrategyRoundRobin
+	cfg.SessionAffinity = false
+	cfg.Affinity = routing.AffinityOff
+	cfg.SessionAffinityTtlMs = 30
+	settings.Update(cfg)
+	engine.RoutingSettings = settings
+
+	res, err := engine.Dispatch(context.Background(), &dispatch.Request{
+		SourceEndpoint: "responses",
+		Model:          "gpt-5",
+		Stream:         true,
+		UserID:         "responses-renewal-test",
+		RawBody:        []byte(`{"model":"gpt-5","stream":true,"input":"hello"}`),
+	})
+	if err != nil {
+		t.Fatalf("initial dispatch: %v", err)
+	}
+	recorder := httptest.NewRecorder()
+	if err := res.StreamWrite(recorder, recorder); err != nil {
+		t.Fatalf("stream write: %v", err)
+	}
+	if aHits.Load() != 1 || bHits.Load() != 0 {
+		t.Fatalf("initial stream should use first round-robin lane, hits a=%d b=%d", aHits.Load(), bHits.Load())
+	}
+
+	followup, err := engine.Dispatch(context.Background(), &dispatch.Request{
+		SourceEndpoint: "responses",
+		Model:          "gpt-5",
+		UserID:         "responses-renewal-test",
+		RawBody:        []byte(`{"model":"gpt-5","previous_response_id":"resp-long","input":"next"}`),
+	})
+	if err != nil {
+		t.Fatalf("followup dispatch: %v", err)
+	}
+	followup.Close()
+	if aHits.Load() != 2 || bHits.Load() != 0 {
+		t.Fatalf("completed long stream should renew exact continuation binding, hits a=%d b=%d", aHits.Load(), bHits.Load())
 	}
 }
 
