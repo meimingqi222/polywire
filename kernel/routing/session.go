@@ -234,7 +234,7 @@ func turnHash(payload map[string]any) string {
 	if err != nil {
 		return ""
 	}
-	return "polywire:turn:" + shortHash(trunc(string(raw), 4000))
+	return "polywire:turn:" + shortHash(trunc(string(raw), 4000)+"|latest:"+shortHash(turns[lastUser].Text))
 }
 
 func headerValue(headers http.Header, names ...string) string {

@@ -196,3 +196,18 @@ func TestAffinityKeysStayBoundedForUntrustedLongInputs(t *testing.T) {
 		t.Fatal("affinity keys must remain deterministic")
 	}
 }
+
+func TestTurnHashStillChangesAfterLongPrefix(t *testing.T) {
+	padding := strings.Repeat("a", 5000)
+	bodyFor := func(latest string) []byte {
+		return []byte(`{"messages":[{"role":"user","content":"` + padding + `"},{"role":"assistant","content":"ok"},{"role":"user","content":"` + latest + `"}]}`)
+	}
+	first := ExtractSessionIDs(nil, bodyFor("first question"))
+	second := ExtractSessionIDs(nil, bodyFor("second question"))
+	if first.TurnKey == "" || second.TurnKey == "" {
+		t.Fatal("expected turn keys")
+	}
+	if first.TurnKey == second.TurnKey {
+		t.Fatal("turn key must change when the latest user turn changes beyond the truncated prefix")
+	}
+}
