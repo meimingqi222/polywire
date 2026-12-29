@@ -1,0 +1,122 @@
+{
+  "name": "messages_to_chat_tool_result_image_and_billing_strip",
+  "source": "messages",
+  "target": "chat",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "claude-sonnet-4-20250514",
+    "max_tokens": 1024,
+    "system": "x-anthropic-billing-header: cc_version=2.1\n\nReal instructions",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Take screenshot"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "plan",
+            "signature": "sig_123"
+          },
+          {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": "snap",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "toolu_1",
+            "content": [
+              {
+                "type": "text",
+                "text": "captured"
+              },
+              {
+                "type": "image",
+                "source": {
+                  "type": "base64",
+                  "media_type": "image/png",
+                  "data": "iVBORw0KGgo="
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": [
+      {
+        "feature": "signed_thinking",
+        "action": "transform",
+        "reason": "target cannot replay Anthropic signature; retain readable reasoning only"
+      },
+      {
+        "feature": "tool_result_image",
+        "action": "transform",
+        "reason": "move image to the following user content while retaining call order"
+      }
+    ]
+  },
+  "expected_output": {
+    "model": "claude-sonnet-4",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Real instructions"
+      },
+      {
+        "role": "user",
+        "content": "Take screenshot"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "reasoning_content": "plan",
+        "signature": "sig_123",
+        "tool_calls": [
+          {
+            "id": "toolu_1",
+            "type": "function",
+            "function": {
+              "name": "snap",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "toolu_1",
+        "content": "captured"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,iVBORw0KGgo="
+            }
+          }
+        ]
+      }
+    ],
+    "max_tokens": 1024
+  }
+}

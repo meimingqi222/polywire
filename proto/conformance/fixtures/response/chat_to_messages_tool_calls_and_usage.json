@@ -1,0 +1,67 @@
+{
+  "name": "chat_to_messages_tool_calls_and_usage",
+  "source": "messages",
+  "target": "chat",
+  "upstream": {
+    "id": "chatcmpl_01",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "gpt-5",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Checking now.",
+          "tool_calls": [
+            {
+              "id": "call_1:a",
+              "type": "function",
+              "function": {
+                "name": "search",
+                "arguments": "{\"q\":\"go\"}"
+              }
+            }
+          ]
+        },
+        "logprobs": null,
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 450,
+      "completion_tokens": 30,
+      "total_tokens": 480,
+      "prompt_tokens_details": {
+        "cached_tokens": 200
+      }
+    }
+  },
+  "expected_output": {
+    "id": "chatcmpl_01",
+    "type": "message",
+    "role": "assistant",
+    "model": "gpt-5",
+    "content": [
+      {
+        "type": "text",
+        "text": "Checking now."
+      },
+      {
+        "type": "tool_use",
+        "id": "call_1_a_1l7aif",
+        "name": "search",
+        "input": {
+          "q": "go"
+        }
+      }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 250,
+      "output_tokens": 30,
+      "cache_read_input_tokens": 200
+    }
+  }
+}

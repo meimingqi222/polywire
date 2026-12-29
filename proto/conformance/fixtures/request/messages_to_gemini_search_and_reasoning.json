@@ -1,0 +1,66 @@
+{
+  "name": "messages_to_gemini_search_and_reasoning",
+  "source": "messages",
+  "target": "gemini",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "gemini-3-pro",
+    "max_tokens": 2048,
+    "system": "Use web search.",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Today news"
+      }
+    ],
+    "tools": [
+      {
+        "type": "web_search_20250305",
+        "name": "web_search"
+      }
+    ],
+    "output_config": {
+      "effort": "medium"
+    }
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": []
+  },
+  "expected_output": {
+    "model": "gemini-3-pro",
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Today news"
+          }
+        ]
+      }
+    ],
+    "systemInstruction": {
+      "parts": [
+        {
+          "text": "Use web search."
+        }
+      ]
+    },
+    "tools": [
+      {
+        "google_search": {}
+      }
+    ],
+    "generationConfig": {
+      "maxOutputTokens": 2048,
+      "thinkingConfig": {
+        "thinkingLevel": "medium"
+      }
+    }
+  }
+}

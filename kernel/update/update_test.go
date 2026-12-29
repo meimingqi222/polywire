@@ -1,0 +1,151 @@
+package update
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func newArchive(t *testing.T, name, content string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if strings.HasSuffix(name, ".zip") {
+		zw := zip.NewWriter(&buf)
+		w, err := zw.Create("polywire")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		gw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gw)
+		if err := tw.WriteHeader(&tar.Header{Name: "polywire", Mode: 0o755, Size: int64(len(content))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := gw.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return buf.Bytes()
+}
+
+func TestNewer(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"0.2.1", "0.2.0", true},
+		{"v0.3.0", "0.2.9", true},
+		{"0.2.0", "0.2.0", false},
+		{"0.1.9", "0.2.0", false},
+		{"0.2.0", "0.2.0-dev", true},
+		{"", "0.2.0", false},
+	}
+	for _, c := range cases {
+		if got := Newer(c.a, c.b); got != c.want {
+			t.Errorf("Newer(%q,%q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestSelectAsset(t *testing.T) {
+	assets := []Asset{
+		{Name: "polywire-0.2.1-darwin-universal2.zip"},
+		{Name: "polywire-0.2.1-linux-amd64.tar.gz"},
+		{Name: "polywire-0.2.1-windows-amd64.zip"},
+	}
+	if a, err := SelectAsset(assets, "darwin", "arm64", ""); err != nil || a.Name != "polywire-0.2.1-darwin-universal2.zip" {
+		t.Fatalf("darwin: %+v %v", a, err)
+	}
+	if a, err := SelectAsset(assets, "linux", "amd64", ""); err != nil || a.Name != "polywire-0.2.1-linux-amd64.tar.gz" {
+		t.Fatalf("linux: %+v %v", a, err)
+	}
+	if _, err := SelectAsset(assets, "linux", "arm64", ""); err == nil {
+		t.Fatal("expected missing asset error")
+	}
+}
+
+func TestDownloadRangeResumeAndVerify(t *testing.T) {
+	payload := newArchive(t, "linux-amd64.tar.gz", "new-binary")
+	sum := sha256.Sum256(payload)
+	cut := len(payload) / 2
+	var ranges int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rg := r.Header.Get("Range"); rg != "" {
+			atomic.AddInt32(&ranges, 1)
+			var start int
+			_, _ = fmt.Sscanf(rg, "bytes=%d-", &start)
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(payload)-1, len(payload)))
+			w.Header().Set("Content-Length", fmt.Sprint(len(payload)-start))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(payload[start:])
+			return
+		}
+		w.Header().Set("Content-Length", fmt.Sprint(len(payload)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload[:cut])
+	}))
+	defer srv.Close()
+
+	partial := filepath.Join(t.TempDir(), "update.part")
+	if err := os.WriteFile(partial, payload[:cut], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asset := Asset{Name: "polywire.tar.gz", URL: srv.URL, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
+	got, err := Download(context.Background(), asset, Options{Client: srv.Client(), PartialPath: partial})
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if atomic.LoadInt32(&ranges) != 1 {
+		t.Fatalf("expected 1 Range request, got %d", ranges)
+	}
+	b, err := os.ReadFile(got)
+	if err != nil || !bytes.Equal(b, payload) {
+		t.Fatalf("resumed content mismatch: %v", err)
+	}
+	asset.SHA256 = strings.Repeat("0", 64)
+	if _, err := Download(context.Background(), asset, Options{Client: srv.Client(), PartialPath: partial}); err == nil {
+		t.Fatal("expected checksum mismatch error")
+	}
+}
+
+func TestExtractBinary(t *testing.T) {
+	for _, name := range []string{"polywire.tar.gz", "polywire.zip"} {
+		payload := newArchive(t, name, "hello-binary")
+		arc := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(arc, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(t.TempDir(), "polywire")
+		if err := ExtractBinary(arc, dest, "polywire"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b, err := os.ReadFile(dest)
+		if err != nil || string(b) != "hello-binary" {
+			t.Fatalf("%s: extracted %q err=%v", name, string(b), err)
+		}
+	}
+}

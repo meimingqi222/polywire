@@ -1,0 +1,50 @@
+{
+  "name": "chat_to_gemini_text_and_usage",
+  "source": "gemini",
+  "target": "chat",
+  "upstream": {
+    "id": "chatcmpl_gem",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "gpt-5",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Hello Gemini client"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 30,
+      "completion_tokens": 10,
+      "total_tokens": 40
+    }
+  },
+  "expected_output": {
+    "candidates": [
+      {
+        "index": 0,
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "Hello Gemini client"
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 30,
+      "candidatesTokenCount": 10,
+      "totalTokenCount": 40
+    },
+    "modelVersion": "gpt-5",
+    "responseId": "chatcmpl_gem"
+  }
+}

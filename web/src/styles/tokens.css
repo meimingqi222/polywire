@@ -1,0 +1,102 @@
+:root {
+  color-scheme: light;
+
+  /* Surfaces — macOS window chrome + content hierarchy */
+  --bg-sidebar: rgba(236, 236, 241, 0.86);
+  --bg-content: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f5f5f7;
+  --bg-grouped: #f2f2f7;
+  --bg-hover: rgba(0, 0, 0, 0.04);
+  --bg-active: rgba(0, 0, 0, 0.075);
+  --bg-control: #ffffff;
+  --bg-segmented: rgba(120, 120, 128, 0.12);
+
+  /* Ink */
+  --ink-primary: #1d1d1f;
+  --ink-secondary: #515154;
+  --ink-muted: #86868b;
+
+  /* Hairlines */
+  --border: #e3e3e8;
+  --border-group: rgba(0, 0, 0, 0.085);
+  --border-strong: #c7c7cc;
+  --border-sidebar: rgba(0, 0, 0, 0.1);
+
+  /* System accent blue for native controls; copper stays on the brand mark */
+  --accent: #007aff;
+  --accent-hover: #0066d6;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --accent-ring: rgba(0, 122, 255, 0.24);
+  --accent-soft-bg: #f0f7ff;
+  --accent-soft-border: #b9dcff;
+  --brand-graphite: #30343b;
+  --brand-copper: #c45e32;
+
+  /* Selection */
+  --sidebar-selected: rgba(10, 132, 255, 0.14);
+  --sidebar-selected-ink: #0057c2;
+  --row-selected: rgba(0, 122, 255, 0.1);
+
+  /* Semantic status */
+  --status-ok: #248a3d;
+  --status-warn: #b25000;
+  --status-err: #d70015;
+
+  /* Radii & elevation */
+  --radius-panel: 10px;
+  --radius-group: 10px;
+  --radius-control: 6px;
+  --shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.07), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  --shadow-modal: 0 22px 60px rgba(0, 0, 0, 0.22), 0 4px 16px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  --shadow-drawer: -6px 0 24px rgba(0, 0, 0, 0.1);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-sidebar: rgba(42, 42, 46, 0.88);
+  --bg-content: #1e1e21;
+  --bg-surface: #26262a;
+  --bg-subtle: #2a2a2e;
+  --bg-grouped: #2c2c30;
+  --bg-hover: rgba(255, 255, 255, 0.045);
+  --bg-active: rgba(255, 255, 255, 0.085);
+  --bg-control: #3a3a3e;
+  --bg-segmented: rgba(120, 120, 128, 0.24);
+
+  --ink-primary: #f2f2f7;
+  --ink-secondary: #b8b8be;
+  --ink-muted: #8e8e93;
+
+  --border: #343439;
+  --border-group: rgba(255, 255, 255, 0.1);
+  --border-strong: #48484d;
+  --border-sidebar: rgba(0, 0, 0, 0.45);
+
+  --accent: #0a84ff;
+  --accent-hover: #2b93ff;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --accent-ring: rgba(10, 132, 255, 0.36);
+  --accent-soft-bg: rgba(10, 132, 255, 0.14);
+  --accent-soft-border: rgba(10, 132, 255, 0.5);
+  --brand-graphite: #eceef2;
+  --brand-copper: #ec9566;
+
+  --sidebar-selected: rgba(10, 132, 255, 0.28);
+  --sidebar-selected-ink: #ffffff;
+  --row-selected: rgba(10, 132, 255, 0.24);
+
+  --status-ok: #30d158;
+  --status-warn: #ff9f0a;
+  --status-err: #ff453a;
+
+  --shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  --shadow-modal: 0 28px 70px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}

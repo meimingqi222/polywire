@@ -1,0 +1,34 @@
+# Build artifacts
+bin/
+dist/
+*.exe
+*.app
+*.test
+*.out
+coverage.txt
+
+# Local data & scratch
+.polywire/
+temp/
+tmp-*/
+tmp-*
+*.bak
+*.bak-*
+*.log
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# Desktop local build artifact (the packaged app is bin/Polywire.app or dist/)
+cmd/polywire-desktop/desktop
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/

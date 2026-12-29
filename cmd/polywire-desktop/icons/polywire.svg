@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 32 32" fill="none" stroke-width="3.6" stroke-linecap="round">
+<defs>
+  <linearGradient id="porcelain" x2="0" y2="1">
+    <stop stop-color="#fff"/><stop offset=".48" stop-color="#f6f7f9"/><stop offset="1" stop-color="#e1e4e9"/>
+  </linearGradient>
+  <linearGradient id="graphite" x2="0" y2="1">
+    <stop stop-color="#454b55"/><stop offset="1" stop-color="#252932"/>
+  </linearGradient>
+  <linearGradient id="copper" x2="0" y2="1">
+    <stop stop-color="#e88551"/><stop offset="1" stop-color="#b74b23"/>
+  </linearGradient>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+    <feGaussianBlur stdDeviation=".47"/>
+  </filter>
+  <path id="plate" d="M10.2 3H21.8C26.8 3 29 5.2 29 10.2V21.8C29 26.8 26.8 29 21.8 29H10.2C5.2 29 3 26.8 3 21.8V10.2C3 5.2 5.2 3 10.2 3Z"/>
+</defs>
+<use href="#plate" fill="#182234" opacity=".24" transform="translate(0 .42)" filter="url(#shadow)"/>
+<use href="#plate" fill="url(#porcelain)" stroke="#bec2ca" stroke-width=".075"/>
+<use href="#plate" stroke="#fff" opacity=".85" stroke-width=".1" transform="translate(.16 .16) scale(.99)"/>
+<g transform="translate(5.12 5.46) scale(.68)">
+  <g transform="translate(0 .22)" opacity=".9"><path d="M5 27V11A7 7 0 0 1 12 4H18A9 9 0 0 1 18 22H17" stroke="#fff"/><path d="M11 27V14A4 4 0 0 1 15 10H18A3 3 0 0 1 18 16H17Q11 16 11 22" stroke="#fff"/></g>
+  <path d="M5 27V11A7 7 0 0 1 12 4H18A9 9 0 0 1 18 22H17" stroke="url(#graphite)"/><path d="M11 27V14A4 4 0 0 1 15 10H18A3 3 0 0 1 18 16H17Q11 16 11 22" stroke="url(#copper)"/>
+</g>
+</svg>

@@ -1,0 +1,128 @@
+{
+  "name": "chat_to_messages_basic_and_tool_loop",
+  "source": "chat",
+  "target": "messages",
+  "options": {
+    "issuer": "",
+    "stream": true,
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "claude-sonnet-4",
+    "max_tokens": 2048,
+    "temperature": 0.3,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are helpful."
+      },
+      {
+        "role": "user",
+        "content": "Check weather in Paris"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "reasoning_content": "unsigned history thought",
+        "tool_calls": [
+          {
+            "id": "call_abc:1",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_abc:1",
+        "content": "18C cloudy"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "description": "Get weather",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto"
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": [
+      {
+        "feature": "unsigned_thinking",
+        "action": "drop",
+        "reason": "historical thinking without a valid signature cannot be replayed"
+      }
+    ]
+  },
+  "expected_output": {
+    "model": "claude-sonnet-4",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Check weather in Paris"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "call_abc_1_ku60o",
+            "name": "get_weather",
+            "input": {
+              "city": "Paris"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "call_abc_1_ku60o",
+            "content": "18C cloudy"
+          }
+        ]
+      }
+    ],
+    "max_tokens": 2048,
+    "system": "You are helpful.",
+    "stream": true,
+    "temperature": 0.3,
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Get weather",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "auto"
+    }
+  }
+}

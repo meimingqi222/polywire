@@ -1,0 +1,46 @@
+{
+  "name": "responses_stream_to_messages_text_and_tool",
+  "source": "messages",
+  "target": "responses",
+  "model": "gpt-5.4",
+  "upstream_frames": [
+    {
+      "data": "{\"type\":\"response.created\",\"response\":{\"id\":\"resp_s1\",\"model\":\"gpt-5.4\"}}"
+    },
+    {
+      "data": "{\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"m1\",\"role\":\"assistant\",\"content\":[]}}"
+    },
+    {
+      "data": "{\"type\":\"response.output_text.delta\",\"output_index\":0,\"item_id\":\"m1\",\"delta\":\"Running tool\"}"
+    },
+    {
+      "data": "{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"m1\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Running tool\"}]}}"
+    },
+    {
+      "data": "{\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc1\",\"call_id\":\"call_7\",\"name\":\"calc\",\"arguments\":\"\"}}"
+    },
+    {
+      "data": "{\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,\"item_id\":\"fc1\",\"delta\":\"{\\\"a\\\":1}\"}"
+    },
+    {
+      "data": "{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc1\",\"call_id\":\"call_7\",\"name\":\"calc\",\"arguments\":\"{\\\"a\\\":1}\"}}"
+    },
+    {
+      "data": "{\"type\":\"response.completed\",\"response\":{\"id\":\"resp_s1\",\"model\":\"gpt-5.4\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"id\":\"m1\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Running tool\"}]},{\"type\":\"function_call\",\"id\":\"fc1\",\"call_id\":\"call_7\",\"name\":\"calc\",\"arguments\":\"{\\\"a\\\":1}\"}],\"usage\":{\"input_tokens\":20,\"output_tokens\":15,\"total_tokens\":35}}}"
+    }
+  ],
+  "expected_semantic": {
+    "text": "Running tool",
+    "thinking": "",
+    "tool_calls": [
+      {
+        "id": "call_7",
+        "name": "calc",
+        "arguments": "{\"a\":1}"
+      }
+    ],
+    "stop_reason": "tool_calls",
+    "input_tokens": 20,
+    "output_tokens": 15
+  }
+}

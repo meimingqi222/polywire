@@ -1,0 +1,34 @@
+{
+  "name": "chat_to_messages_reject_json_object",
+  "source": "chat",
+  "target": "messages",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "claude-sonnet-4",
+    "response_format": {
+      "type": "json_object"
+    },
+    "messages": [
+      {
+        "role": "user",
+        "content": "Give json"
+      }
+    ]
+  },
+  "expected_plan": {
+    "accepted": false,
+    "loss_actions": [
+      {
+        "feature": "structured_output",
+        "action": "reject",
+        "reason": "target wire codec cannot encode the requested structured output format"
+      }
+    ]
+  },
+  "expected_output": null
+}

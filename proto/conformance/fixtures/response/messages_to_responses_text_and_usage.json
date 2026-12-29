@@ -1,0 +1,49 @@
+{
+  "name": "messages_to_responses_text_and_usage",
+  "source": "responses",
+  "target": "messages",
+  "upstream": {
+    "id": "msg_02",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-sonnet-4",
+    "content": [
+      {
+        "type": "text",
+        "text": "Done."
+      }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 80,
+      "output_tokens": 12
+    }
+  },
+  "expected_output": {
+    "id": "msg_02",
+    "object": "response",
+    "model": "claude-sonnet-4",
+    "created_at": 1798513837,
+    "status": "completed",
+    "output": [
+      {
+        "type": "message",
+        "id": "msg_msg_02_0",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Done."
+          }
+        ]
+      }
+    ],
+    "output_text": "Done.",
+    "usage": {
+      "input_tokens": 80,
+      "output_tokens": 12,
+      "total_tokens": 92
+    }
+  }
+}

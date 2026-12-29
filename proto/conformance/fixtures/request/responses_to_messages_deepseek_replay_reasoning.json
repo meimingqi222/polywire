@@ -1,0 +1,86 @@
+{
+  "name": "responses_to_messages_deepseek_replay_reasoning",
+  "source": "responses",
+  "target": "messages",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": true,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "deepseek-reasoner",
+    "instructions": "Reason carefully",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Solve 2+2"
+          }
+        ]
+      },
+      {
+        "type": "reasoning",
+        "id": "rs_1",
+        "summary": [
+          {
+            "type": "summary_text",
+            "text": "2+2 is 4"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "4"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "And +1?"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": []
+  },
+  "expected_output": {
+    "model": "deepseek-reasoner",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Solve 2+2"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "2+2 is 4"
+          },
+          {
+            "type": "text",
+            "text": "4"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": "And +1?"
+      }
+    ],
+    "max_tokens": 64000,
+    "system": "Reason carefully"
+  }
+}

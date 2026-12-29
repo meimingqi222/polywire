@@ -1,0 +1,79 @@
+{
+  "name": "responses_to_chat_reasoning_and_tool_call",
+  "source": "chat",
+  "target": "responses",
+  "upstream": {
+    "id": "resp_01",
+    "object": "response",
+    "created_at": 1700000000,
+    "model": "gpt-5.4",
+    "status": "completed",
+    "output": [
+      {
+        "type": "reasoning",
+        "id": "rs_1",
+        "summary": [
+          {
+            "type": "summary_text",
+            "text": "step 1"
+          }
+        ]
+      },
+      {
+        "type": "function_call",
+        "id": "fc_1",
+        "call_id": "call_9",
+        "name": "run",
+        "namespace": "sql",
+        "arguments": "{\"sql\":\"SELECT 1\"}"
+      }
+    ],
+    "usage": {
+      "input_tokens": 120,
+      "output_tokens": 40,
+      "total_tokens": 160,
+      "input_tokens_details": {
+        "cached_tokens": 60
+      },
+      "output_tokens_details": {
+        "reasoning_tokens": 15
+      }
+    }
+  },
+  "expected_output": {
+    "id": "resp_01",
+    "object": "chat.completion",
+    "created": 1700000000,
+    "model": "gpt-5.4",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "reasoning_content": "step 1",
+          "tool_calls": [
+            {
+              "type": "function",
+              "id": "call_9",
+              "function": {
+                "name": "sql__run",
+                "arguments": "{\"sql\":\"SELECT 1\"}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls",
+        "logprobs": null
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 120,
+      "completion_tokens": 40,
+      "total_tokens": 160,
+      "prompt_tokens_details": {
+        "cached_tokens": 60
+      }
+    }
+  }
+}

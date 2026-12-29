@@ -1,0 +1,77 @@
+{
+  "name": "gemini_to_chat_thinking_and_tool_call",
+  "source": "chat",
+  "target": "gemini",
+  "upstream": {
+    "responseId": "gem_resp_1",
+    "modelVersion": "gemini-3-pro",
+    "candidates": [
+      {
+        "index": 0,
+        "content": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "analyzing",
+              "thought": true,
+              "thoughtSignature": "gem_sig_only"
+            },
+            {
+              "text": "Calling tool"
+            },
+            {
+              "functionCall": {
+                "id": "fc_1",
+                "name": "geo",
+                "args": {
+                  "q": "Tokyo"
+                }
+              },
+              "thoughtSignature": "gem_fc_sig"
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 50,
+      "candidatesTokenCount": 20,
+      "totalTokenCount": 70,
+      "thoughtsTokenCount": 5
+    }
+  },
+  "expected_output": {
+    "id": "gem_resp_1",
+    "object": "chat.completion",
+    "created": 1798513837,
+    "model": "gemini-3-pro",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Calling tool",
+          "reasoning_content": "analyzing",
+          "tool_calls": [
+            {
+              "type": "function",
+              "id": "fc_1",
+              "function": {
+                "name": "geo",
+                "arguments": "{\"q\":\"Tokyo\"}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls",
+        "logprobs": null
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 50,
+      "completion_tokens": 20,
+      "total_tokens": 70
+    }
+  }
+}

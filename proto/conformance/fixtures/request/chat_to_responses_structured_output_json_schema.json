@@ -1,0 +1,76 @@
+{
+  "name": "chat_to_responses_structured_output_json_schema",
+  "source": "chat",
+  "target": "responses",
+  "options": {
+    "issuer": "",
+    "stream": false,
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "gpt-5",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Return user"
+      }
+    ],
+    "response_format": {
+      "type": "json_schema",
+      "json_schema": {
+        "name": "user_obj",
+        "strict": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    }
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": []
+  },
+  "expected_output": {
+    "model": "gpt-5",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Return user"
+          }
+        ]
+      }
+    ],
+    "text": {
+      "format": {
+        "type": "json_schema",
+        "name": "user_obj",
+        "strict": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    "stream": false
+  }
+}

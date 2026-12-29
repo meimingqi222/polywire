@@ -1,0 +1,122 @@
+{
+  "name": "gemini_to_chat_parallel_same_name_calls",
+  "source": "gemini",
+  "target": "chat",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "gpt-5",
+    "systemInstruction": {
+      "parts": [
+        {
+          "text": "Be precise"
+        }
+      ]
+    },
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Check two cities"
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": {
+              "name": "weather",
+              "args": {
+                "city": "Tokyo"
+              }
+            }
+          },
+          {
+            "functionCall": {
+              "name": "weather",
+              "args": {
+                "city": "Osaka"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "functionResponse": {
+              "name": "weather",
+              "response": {
+                "temp": 20
+              }
+            }
+          },
+          {
+            "functionResponse": {
+              "name": "weather",
+              "response": {
+                "temp": 22
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": []
+  },
+  "expected_output": {
+    "model": "gpt-5",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Be precise"
+      },
+      {
+        "role": "user",
+        "content": "Check two cities"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "weather",
+            "type": "function",
+            "function": {
+              "name": "weather",
+              "arguments": "{\"city\":\"Tokyo\"}"
+            }
+          },
+          {
+            "id": "weather_2",
+            "type": "function",
+            "function": {
+              "name": "weather",
+              "arguments": "{\"city\":\"Osaka\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "weather",
+        "content": "{\"temp\":20}"
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "weather_2",
+        "content": "{\"temp\":22}"
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "gemini_stream_to_responses_text_and_usage",
+  "source": "responses",
+  "target": "gemini",
+  "model": "gemini-3-pro",
+  "upstream_frames": [
+    {
+      "data": "{\"responseId\":\"gem_s1\",\"modelVersion\":\"gemini-3-pro\",\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Part 1 \"}]}}]}"
+    },
+    {
+      "data": "{\"responseId\":\"gem_s1\",\"modelVersion\":\"gemini-3-pro\",\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Part 2\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":15,\"candidatesTokenCount\":6,\"totalTokenCount\":21}}"
+    }
+  ],
+  "expected_semantic": {
+    "text": "Part 1 Part 2",
+    "thinking": "",
+    "tool_calls": [],
+    "stop_reason": "complete",
+    "input_tokens": 15,
+    "output_tokens": 6
+  }
+}

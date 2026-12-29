@@ -1,0 +1,29 @@
+{
+  "manifest": {
+    "id": "legacy-bridge",
+    "version": "0.2.0",
+    "displayName": "Legacy copilot-api Bridge (Remaining Specialized)",
+    "category": "external",
+    "icon": "bridge",
+    "protocols": [
+      "windsurf-native",
+      "kiro-native",
+      "croli-native",
+      "codearts-native",
+      "trae-cn-native",
+      "trae-global-native",
+      "gemini-app-native",
+      "dumate-native",
+      "inkstone-native",
+      "wps-lingxi-native",
+      "aistudio-native",
+      "aws-quick-native"
+    ],
+    "features": ["native_chat", "native_messages", "native_responses", "native_gemini", "oauth_refresh", "model_discovery", "quota"]
+  },
+  "endpoints": ["chat", "messages", "responses", "gemini"],
+  "exec": ["bun", "run", "./server.ts"],
+  "lifecycle": "on-demand",
+  "idleTtlSeconds": 300,
+  "startTimeoutSeconds": 10
+}

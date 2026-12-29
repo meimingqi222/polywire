@@ -1,0 +1,38 @@
+{
+  "name": "gemini_to_messages_pdf_file_rejected",
+  "source": "gemini",
+  "target": "messages",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "claude-sonnet-4",
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "inlineData": {
+              "mimeType": "application/pdf",
+              "data": "JVBERi0xLjQ="
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "expected_plan": {
+    "accepted": false,
+    "loss_actions": [
+      {
+        "feature": "file",
+        "action": "reject",
+        "reason": "target cannot receive file content"
+      }
+    ]
+  },
+  "expected_output": null
+}

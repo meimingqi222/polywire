@@ -1,0 +1,105 @@
+{
+  "name": "chat_to_gemini_tools_and_json_mode",
+  "source": "chat",
+  "target": "gemini",
+  "options": {
+    "issuer": "",
+    "stream": false,
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "gemini-3-pro",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Return concise JSON."
+      },
+      {
+        "role": "user",
+        "content": "List 2 cities"
+      }
+    ],
+    "response_format": {
+      "type": "json_object"
+    },
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "geo",
+          "description": "Lookup geo",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "function",
+      "function": {
+        "name": "geo"
+      }
+    }
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": []
+  },
+  "expected_output": {
+    "model": "gemini-3-pro",
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "List 2 cities"
+          }
+        ]
+      }
+    ],
+    "systemInstruction": {
+      "parts": [
+        {
+          "text": "Return concise JSON."
+        }
+      ]
+    },
+    "tools": [
+      {
+        "functionDeclarations": [
+          {
+            "name": "geo",
+            "description": "Lookup geo",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "q": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "toolConfig": {
+      "functionCallingConfig": {
+        "mode": "ANY",
+        "allowedFunctionNames": [
+          "geo"
+        ]
+      }
+    },
+    "generationConfig": {
+      "responseMimeType": "application/json"
+    },
+    "stream": false
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "name": "chat_to_messages_empty_assistant_placeholder",
+  "source": "chat",
+  "target": "messages",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "claude-sonnet-4",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Think quietly"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "reasoning_content": "only unsigned thought"
+      },
+      {
+        "role": "user",
+        "content": "Now answer"
+      }
+    ]
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": [
+      {
+        "feature": "unsigned_thinking",
+        "action": "drop",
+        "reason": "historical thinking without a valid signature cannot be replayed"
+      }
+    ]
+  },
+  "expected_output": {
+    "model": "claude-sonnet-4",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Think quietly"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "(no content)"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": "Now answer"
+      }
+    ],
+    "max_tokens": 64000
+  }
+}

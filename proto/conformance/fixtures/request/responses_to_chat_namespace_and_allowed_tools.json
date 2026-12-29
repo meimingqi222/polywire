@@ -1,0 +1,106 @@
+{
+  "name": "responses_to_chat_namespace_and_allowed_tools",
+  "source": "responses",
+  "target": "chat",
+  "options": {
+    "issuer": "",
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "gpt-5.4",
+    "instructions": "Follow rules",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Query db"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "namespace",
+        "name": "sql",
+        "tools": [
+          {
+            "type": "function",
+            "name": "run",
+            "parameters": {
+              "type": "object"
+            }
+          },
+          {
+            "type": "function",
+            "name": "drop",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        ]
+      }
+    ],
+    "tool_choice": {
+      "type": "allowed_tools",
+      "mode": "required",
+      "tools": [
+        {
+          "type": "function",
+          "namespace": "sql",
+          "name": "run"
+        }
+      ]
+    },
+    "service_tier": "priority"
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": [
+      {
+        "feature": "namespace_tool",
+        "action": "transform",
+        "reason": "flatten namespace with a reversible request-level mapping"
+      },
+      {
+        "feature": "namespace_tool",
+        "action": "transform",
+        "reason": "flatten namespace with a reversible request-level mapping"
+      },
+      {
+        "feature": "allowed_tools",
+        "action": "transform",
+        "reason": "filter declarations before applying target tool choice"
+      }
+    ]
+  },
+  "expected_output": {
+    "model": "gpt-5.4",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Follow rules"
+      },
+      {
+        "role": "user",
+        "content": "Query db"
+      }
+    ],
+    "service_tier": "priority",
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "sql__run",
+          "parameters": {
+            "type": "object"
+          }
+        }
+      }
+    ],
+    "tool_choice": "required"
+  }
+}

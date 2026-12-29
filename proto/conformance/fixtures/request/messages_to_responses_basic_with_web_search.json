@@ -1,0 +1,86 @@
+{
+  "name": "messages_to_responses_basic_with_web_search",
+  "source": "messages",
+  "target": "responses",
+  "options": {
+    "issuer": "",
+    "stream": true,
+    "replay_reasoning_text": false,
+    "orchestrated_web_search": false,
+    "preserve_historical_reasoning": true
+  },
+  "input": {
+    "model": "gpt-5.4",
+    "max_tokens": 4096,
+    "system": "Be brief.",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Latest Go release?"
+      }
+    ],
+    "tools": [
+      {
+        "type": "web_search_20250305",
+        "name": "web_search",
+        "max_uses": 3
+      },
+      {
+        "name": "lookup",
+        "description": "Lookup docs",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "any"
+    }
+  },
+  "expected_plan": {
+    "accepted": true,
+    "loss_actions": []
+  },
+  "expected_output": {
+    "model": "gpt-5.4",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Latest Go release?"
+          }
+        ]
+      }
+    ],
+    "instructions": "Be brief.",
+    "tools": [
+      {
+        "type": "web_search",
+        "max_uses": 3
+      },
+      {
+        "type": "function",
+        "name": "lookup",
+        "description": "Lookup docs",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": "required",
+    "max_output_tokens": 4096,
+    "stream": true
+  }
+}
