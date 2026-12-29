@@ -18,7 +18,11 @@ bench:
 vet:
 	cd proto && $(GO) vet ./...
 	$(GO) vet ./...
-	cd cmd/polywire-desktop && GOWORK=off $(GO) vet ./...
+	@if [ "$$($(GO) env GOOS)" = "darwin" ]; then \
+		cd cmd/polywire-desktop && GOWORK=off $(GO) vet ./...; \
+	else \
+		cd cmd/polywire-desktop && GOWORK=off CGO_ENABLED=0 $(GO) vet -tags purego ./...; \
+	fi
 
 build-web:
 	cd web && $(BUN) run build

@@ -117,4 +117,4 @@ jobs:
         if: matrix.os == 'darwin'
         shell: bash
         run: |
-          (cd cmd/polywire-desktop && GOWORK=off go vet ./...)
+          (cd cmd/polywire-desktop && GOWORK=off GOOS=darwin GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go vet -tags purego ./...)
