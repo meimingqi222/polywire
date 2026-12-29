@@ -212,34 +212,37 @@ function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChang
           <span className="form-row-hint">顺序 1 比 3 更先使用；同顺序账号按比例分流，例如 7:3</span>
         </div>
         <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>顺序</span>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>顺序</span>
           <input type="number" className="input mono" style={{ width: 66 }} value={priority} onChange={(e) => setPriority(e.target.value)} />
-          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>比例</span>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>比例</span>
           <input type="number" min={1} className="input mono" style={{ width: 66 }} value={weight} onChange={(e) => setWeight(e.target.value)} />
           <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
         </div>
       </div>
-      <div className="form-row">
+      <div className="form-row" style={{ alignItems: "flex-start" }}>
         <div>
           <span className="form-row-label">覆盖全局策略</span>
           <span className="form-row-hint">推荐保持「跟随全局」；只有这个连接需要特殊行为时才修改</span>
         </div>
-        <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <select className="input" style={{ width: 128 }} value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+        <div className="form-row-control" style={{ display: "grid", gridTemplateColumns: "auto 190px", gap: "8px 10px", alignItems: "center" }}>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>账号策略</span>
+          <select className="input" style={{ width: "100%" }} value={strategy} onChange={(e) => setStrategy(e.target.value)}>
             <option value="">跟随全局（推荐）</option>
             <option value="quota">智能省额度</option>
             <option value="round-robin">按比例轮询</option>
             <option value="fill-first">先用满一个</option>
             <option value="least-used">最少使用优先</option>
           </select>
-          <select className="input" style={{ width: 105 }} value={affinity} onChange={(e) => setAffinity(e.target.value)}>
+          <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>会话固定</span>
+          <select className="input" style={{ width: "100%" }} value={affinity} onChange={(e) => setAffinity(e.target.value)}>
             <option value="">跟随全局（推荐）</option>
             <option value="session">整段会话固定账号</option>
             <option value="turn">每轮对话可换账号</option>
             <option value="auto">有缓存收益才固定</option>
             <option value="off">关闭会话固定</option>
           </select>
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void saveConnection()}>保存</button>
+          <span />
+          <button type="button" className="btn btn-sm btn-primary" style={{ justifySelf: "end" }} disabled={busy} onClick={() => void saveConnection()}>保存</button>
         </div>
       </div>
       {conn.credentials.length > 0 && (
@@ -254,7 +257,7 @@ function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChang
                   <span className="form-row-hint mono">{cred.status || "ready"}</span>
                 </div>
                 <div className="form-row-control" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>顺序</span>
+                  <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>顺序</span>
                   <input
                     type="number"
                     className="input mono"
@@ -263,7 +266,7 @@ function SchedulingCard({ conn, onChanged }: { conn: ProviderConnection; onChang
                     value={draft.priority}
                     onChange={(e) => setCredDrafts((cur) => ({ ...cur, [cred.id]: { ...draft, priority: e.target.value } }))}
                   />
-                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>比例</span>
+                  <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>比例</span>
                   <input
                     type="number"
                     min={1}

@@ -148,7 +148,7 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
                 <span className="form-row-hint">推荐「智能省额度」；如需严格按比例分流再选「按比例轮询」</span>
               </div>
               <div className="form-row-control">
-                <select className="input" style={{ width: 170 }} value={routingCfg.strategy} onChange={(e) => setRoutingCfg({ ...routingCfg, strategy: e.target.value })}>
+                <select className="input" style={{ width: 190 }} value={routingCfg.strategy} onChange={(e) => setRoutingCfg({ ...routingCfg, strategy: e.target.value })}>
                   <option value="quota">智能省额度（默认）</option>
                   <option value="round-robin">按比例轮询</option>
                   <option value="fill-first">先用满一个</option>
@@ -162,7 +162,7 @@ export function RoutingView({ groups, concurrency, onChanged }: Props) {
                 <span className="form-row-hint">推荐使用「整段会话固定账号」，可减少换账号导致的缓存浪费</span>
               </div>
               <div className="form-row-control">
-                <select className="input" style={{ width: 130 }} value={routingCfg.affinity} onChange={(e) => setRoutingCfg({ ...routingCfg, affinity: e.target.value })}>
+                <select className="input" style={{ width: 190 }} value={routingCfg.affinity} onChange={(e) => setRoutingCfg({ ...routingCfg, affinity: e.target.value })}>
                   <option value="session">整段会话固定账号（默认）</option>
                   <option value="turn">每轮对话可换账号</option>
                   <option value="auto">有缓存收益才固定</option>
