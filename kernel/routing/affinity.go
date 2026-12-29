@@ -162,7 +162,7 @@ func (s *AffinityStore) Set(cacheKey, sessionKey, authKey, model, turnKey string
 	s.dropLocked(cacheKey)
 	e := &AffinityEntry{
 		AuthKey:     authKey,
-		Model:       model,
+		Model:       shortHash(model),
 		SessionKey:  sessionKey,
 		LastUsedMs:  now,
 		ExpiresAtMs: now + ttlMs,
