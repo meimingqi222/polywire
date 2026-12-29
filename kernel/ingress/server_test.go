@@ -448,4 +448,11 @@ func TestCredentialSchedulingPatchReportsStorageFailure(t *testing.T) {
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("expected storage failure status 500, got %d", resp.StatusCode)
 	}
+	conn, ok := cs.Get("conn-storage")
+	if !ok || len(conn.Credentials) != 1 {
+		t.Fatalf("connection missing after failed save rollback: %+v", conn)
+	}
+	if conn.Credentials[0].Priority != 0 {
+		t.Fatalf("failed save left credential patch active in memory: priority=%d", conn.Credentials[0].Priority)
+	}
 }
