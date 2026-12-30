@@ -65,6 +65,7 @@ make vet
 - CLI：`bin/polywire`
 - macOS 桌面应用：`bin/Polywire.app`
 - 其他平台桌面二进制：`bin/polywire-desktop`
+- Windows 安装包：`dist/Polywire-Setup-<version>-windows-amd64.exe`（由 `scripts/installer-windows.nsi` 生成；同时仍提供便携 zip）
 
 ### 启动
 

@@ -80,6 +80,16 @@ jobs:
           SKIP_WEB: '1'
           VERSION: ${{ env.RELEASE_VERSION }}
         run: ./scripts/build.sh --release --package --target all --os ${{ matrix.os }} --arch ${{ matrix.arch }} --skip-web
+      - name: Build Windows installer
+        if: matrix.os == 'windows'
+        shell: bash
+        run: |
+          if ! command -v makensis >/dev/null 2>&1; then
+            choco install nsis -y --no-progress
+            export PATH="$PATH:/c/Program Files (x86)/NSIS"
+          fi
+          VER="${RELEASE_VERSION#v}"
+          makensis -DVERSION="$VER" scripts/installer-windows.nsi
       - name: Upload packaged artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -88,6 +98,7 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/*.dmg
+            dist/Polywire-Setup-*.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -116,7 +127,7 @@ jobs:
         shell: bash
         run: |
           cd artifacts
-          sha256sum *.tar.gz *.zip *.dmg > SHA256SUMS.txt 2>/dev/null || shasum -a 256 *.tar.gz *.zip *.dmg > SHA256SUMS.txt
+          sha256sum *.tar.gz *.zip *.dmg *.exe > SHA256SUMS.txt 2>/dev/null || shasum -a 256 *.tar.gz *.zip *.dmg *.exe > SHA256SUMS.txt
       - name: Generate update.json
         shell: bash
         env:
@@ -134,5 +145,6 @@ jobs:
             artifacts/*.tar.gz
             artifacts/*.zip
             artifacts/*.dmg
+            artifacts/*.exe
             artifacts/update.json
             artifacts/SHA256SUMS.txt

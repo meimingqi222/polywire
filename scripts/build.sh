@@ -188,9 +188,15 @@ build_desktop_other() {
     outfile="$out_dir/polywire-desktop$suffix"
   fi
   log "Building desktop ($goos/$goarch, purego) -> ${outfile#$root_dir/}"
+  local desktop_ldflags="$ldflags"
+  if [[ "$goos" == "windows" ]]; then
+    # Build as a GUI-subsystem executable so launching the desktop app does not
+    # open an extra console window.
+    desktop_ldflags="$ldflags -H=windowsgui"
+  fi
   # Wails v3 purego backend: no CGO / GTK dev headers needed at compile time
   (cd cmd/polywire-desktop && GOWORK=off CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-    go build -tags purego -trimpath -ldflags "$ldflags" -o "$outfile" .)
+    go build -tags purego -trimpath -ldflags "$desktop_ldflags" -o "$outfile" .)
 
   if [[ "$package" -eq 1 ]]; then
     if [[ "$goos" == "windows" ]] && command -v zip >/dev/null 2>&1; then

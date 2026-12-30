@@ -507,7 +507,9 @@ textarea:focus-visible,
    Wizard — step bar, recommended cards, agent step
    ========================================================= */
 .wizard-modal {
-  width: 620px;
+  width: min(620px, 100%);
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
 }
 
 .wizard-header {
@@ -590,6 +592,7 @@ textarea:focus-visible,
 
 .wizard-pick-body {
   padding: 14px 18px 16px;
+  min-height: 0;
 }
 
 .wizard-pick-body .search-field {
@@ -660,9 +663,15 @@ textarea:focus-visible,
   gap: 5px;
   font-size: 12.5px;
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.provider-card-name-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .provider-card-desc {

@@ -452,7 +452,7 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
                       <ProviderIcon plugin={p} monogram={v.monogram} brandColor={v.brandColor} size={34} iconSize={22} />
                       <span className="provider-card-copy">
                         <span className="provider-card-name">
-                          {providerShortName(p)}
+                          <span className="provider-card-name-text">{providerShortName(p)}</span>
                           {hasLocal && <span className="provider-local-dot" title="本机已登录此账号" />}
                         </span>
                         <span className="provider-card-desc">{v.authLabel}</span>
@@ -475,7 +475,7 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
                       >
                         <ProviderIcon plugin={p} monogram={v.monogram} brandColor={v.brandColor} size={34} iconSize={22} />
                         <span className="provider-card-copy">
-                          <span className="provider-card-name">{providerShortName(p)}</span>
+                          <span className="provider-card-name"><span className="provider-card-name-text">{providerShortName(p)}</span></span>
                           <span className="provider-card-desc">{v.authLabel}</span>
                         </span>
                       </button>
