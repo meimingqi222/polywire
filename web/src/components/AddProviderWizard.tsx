@@ -344,6 +344,7 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
         pluginId: selectedPlugin.id,
         protocol: selectedPlugin.protocols[0] || selectedPlugin.id,
         flowType: "api_key",
+        region,
         name: connName.trim() || providerShortName(selectedPlugin),
         baseUrl: baseUrl.trim() || undefined,
         proxyUrl: proxyUrl.trim() || undefined,
@@ -622,7 +623,7 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
                           {busy ? "获取中…" : "开始授权"}
                         </button>
                       </div>
-                      {["minimax", "codebuddy", "workbuddy", "qoder", "stepfun", "zcode"].includes(selectedPlugin.id) && (
+                      {["minimax", "codebuddy", "workbuddy", "qoder", "stepfun", "zcode", "kimi"].includes(selectedPlugin.id) && (
                         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle, #eee)" }}>
                           <span className="section-note">站点：</span>
                           <select
@@ -655,6 +656,11 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
                               <>
                                 <option value="cn">国内版（workbuddy.cn）</option>
                                 <option value="intl">国际版（workbuddy.ai）</option>
+                              </>
+                            ) : selectedPlugin.id === "kimi" ? (
+                              <>
+                                <option value="cn">国内版（api.kimi.com）</option>
+                                <option value="global">国际版（api.kimi.ai）</option>
                               </>
                             ) : (
                               <>

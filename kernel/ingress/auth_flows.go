@@ -417,7 +417,11 @@ func (s *Server) handleStartAuthFlow(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, sess)
 			return
 		}
-		conn := s.createConnectionFromToken(req.PluginID, proto, req.Name, req.BaseURL, req.ProxyURL, req.APIKey, req.Headers, map[string]any{"authKind": apiKeyKindForPlugin(req.PluginID)})
+		credCtx := map[string]any{"authKind": apiKeyKindForPlugin(req.PluginID)}
+		if region := strings.TrimSpace(req.Region); region != "" {
+			credCtx["region"] = region
+		}
+		conn := s.createConnectionFromToken(req.PluginID, proto, req.Name, req.BaseURL, req.ProxyURL, req.APIKey, req.Headers, credCtx)
 		go s.discoverModelsAsync(conn.ID)
 		sess := &AuthFlowSession{
 			ID:           flowID,

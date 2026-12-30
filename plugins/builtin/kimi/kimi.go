@@ -19,11 +19,43 @@ import (
 )
 
 const (
-	DefaultAPIBaseURL = "https://api.kimi.com/coding"
-	DefaultTokenURL   = "https://auth.kimi.com/api/oauth/token"
-	DefaultUserAgent  = "KimiCLI/1.0"
-	DefaultClientID   = "17e5f671-d194-4dfb-9706-5516cb48c098"
+	DefaultAPIBaseURL       = "https://api.kimi.com/coding"
+	DefaultGlobalAPIBaseURL = "https://api.kimi.ai/coding"
+	DefaultTokenURL         = "https://auth.kimi.com/api/oauth/token"
+	DefaultUserAgent        = "KimiCLI/1.0"
+	DefaultClientID         = "17e5f671-d194-4dfb-9706-5516cb48c098"
 )
+
+// NormalizeRegion maps region aliases to "cn" (default) or "global".
+func NormalizeRegion(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "global", "intl", "international", "overseas", "ai":
+		return "global"
+	default:
+		return "cn"
+	}
+}
+
+// APIBaseURLForRegion returns the Kimi Coding API root for the selected site.
+func APIBaseURLForRegion(region string) string {
+	if NormalizeRegion(region) == "global" {
+		return DefaultGlobalAPIBaseURL
+	}
+	return DefaultAPIBaseURL
+}
+
+// ResolveBaseURL picks the connection base URL, falling back to the selected
+// region (settings or credential context) when no explicit BaseURL is set.
+func ResolveBaseURL(conn store.ProviderConnection, cred store.ApiCredential) string {
+	if base := strings.TrimSpace(conn.BaseURL); base != "" {
+		return base
+	}
+	region := httpx.SettingsString(conn, "region")
+	if region == "" {
+		region = httpx.MapString(cred.Context, "region")
+	}
+	return APIBaseURLForRegion(region)
+}
 
 // DeviceHeaders returns the Kimi CLI device fingerprint headers required by auth.kimi.com.
 func DeviceHeaders(deviceID string) map[string]string {
@@ -94,10 +126,7 @@ func (p *Plugin) DiscoverModels(_ context.Context, _ store.ProviderConnection, _
 }
 
 func (p *Plugin) Invoke(ctx context.Context, req *pluginbus.InvokeRequest) (*pluginbus.InvokeResponse, error) {
-	base := strings.TrimSpace(req.Connection.BaseURL)
-	if base == "" {
-		base = DefaultAPIBaseURL
-	}
+	base := ResolveBaseURL(req.Connection, req.Credential)
 	targetURL := httpx.JoinV1URL(base, "/chat/completions")
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(req.Body))
 	if err != nil {

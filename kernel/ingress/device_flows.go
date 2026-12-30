@@ -150,6 +150,7 @@ func startDeviceFlow(ctx context.Context, pluginID, region, proxyURL string) (*d
 		}, nil
 
 	case "kimi":
+		reg := kimi.NormalizeRegion(region)
 		deviceID := httpx.NewUUIDv4()
 		form := url.Values{"client_id": {kimi.DefaultClientID}}
 		status, body, err := doDeviceForm(ctx, proxyURL,
@@ -176,6 +177,8 @@ func startDeviceFlow(ctx context.Context, pluginID, region, proxyURL string) (*d
 			expiresInSec:    positiveOr(dc.ExpiresIn, 900),
 			intervalSec:     maxInt(dc.Interval, 5),
 			deviceID:        deviceID,
+			region:          reg,
+			baseURL:         kimi.APIBaseURLForRegion(reg),
 		}, nil
 
 	case "minimax":
@@ -340,6 +343,7 @@ func pollDeviceFlow(sess *AuthFlowSession) devicePollResult {
 				"clientId": kimi.DefaultClientID,
 				"deviceId": sess.deviceID,
 				"tokenUrl": kimiDeviceOAuthBase + "/api/oauth/token",
+				"region":   kimi.NormalizeRegion(sess.region),
 			}
 			if out.RefreshToken != "" {
 				ctx["refreshToken"] = out.RefreshToken
@@ -347,7 +351,11 @@ func pollDeviceFlow(sess *AuthFlowSession) devicePollResult {
 			if out.ExpiresIn > 0 {
 				ctx["expiresAtMs"] = time.Now().Add(time.Duration(out.ExpiresIn) * time.Second).UnixMilli()
 			}
-			return devicePollResult{accessToken: out.AccessToken, credCtx: ctx}
+			return devicePollResult{
+				accessToken: out.AccessToken,
+				credCtx:     ctx,
+				baseURL:     kimi.APIBaseURLForRegion(sess.region),
+			}
 		}
 		if out.Error == "authorization_pending" || out.Error == "slow_down" || status >= 500 {
 			return devicePollResult{pending: true, slowDown: out.Error == "slow_down"}

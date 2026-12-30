@@ -41,7 +41,8 @@ func num(v any) (float64, bool) {
 
 // FetchQuota reads Kimi's coding usage windows.
 func (p *Plugin) FetchQuota(ctx context.Context, conn store.ProviderConnection, cred store.ApiCredential) (*store.QuotaSnapshot, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.kimi.com/coding/v1/usages", nil)
+	base := strings.TrimRight(ResolveBaseURL(conn, cred), "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/usages", nil)
 	if err != nil {
 		return nil, err
 	}
