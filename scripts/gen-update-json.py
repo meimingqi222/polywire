@@ -13,7 +13,8 @@ def main() -> None:
     directory = os.path.dirname(out) or "."
     assets = []
     for name in sorted(os.listdir(directory)):
-        if not name.endswith((".tar.gz", ".zip", ".dmg", ".exe")):
+        if not (name.endswith((".tar.gz", ".zip", ".dmg")) or
+                (name.lower().startswith("polywire-setup-") and name.endswith(".exe"))):
             continue
         path = os.path.join(directory, name)
         if not os.path.isfile(path):
