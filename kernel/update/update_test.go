@@ -19,11 +19,15 @@ import (
 )
 
 func newArchive(t *testing.T, name, content string) []byte {
+	return newArchiveMember(t, name, "polywire", content)
+}
+
+func newArchiveMember(t *testing.T, name, member, content string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	if strings.HasSuffix(name, ".zip") {
 		zw := zip.NewWriter(&buf)
-		w, err := zw.Create("polywire")
+		w, err := zw.Create(member)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,7 +40,7 @@ func newArchive(t *testing.T, name, content string) []byte {
 	} else {
 		gw := gzip.NewWriter(&buf)
 		tw := tar.NewWriter(gw)
-		if err := tw.WriteHeader(&tar.Header{Name: "polywire", Mode: 0o755, Size: int64(len(content))}); err != nil {
+		if err := tw.WriteHeader(&tar.Header{Name: member, Mode: 0o755, Size: int64(len(content))}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := tw.Write([]byte(content)); err != nil {
@@ -50,6 +54,31 @@ func newArchive(t *testing.T, name, content string) []byte {
 		}
 	}
 	return buf.Bytes()
+}
+
+func TestExtractBinaryArchSuffixedMembers(t *testing.T) {
+	cases := []struct {
+		archive, member, want string
+	}{
+		{"polywire.tar.gz", "polywire-linux-amd64", "polywire"},
+		{"polywire.tar.gz", "polywire-windows-amd64.exe", "polywire.exe"},
+		{"polywire-desktop.tar.gz", "polywire-desktop-linux-amd64", "polywire-desktop"},
+	}
+	for _, c := range cases {
+		payload := newArchiveMember(t, c.archive, c.member, "arch-binary")
+		arc := filepath.Join(t.TempDir(), c.archive)
+		if err := os.WriteFile(arc, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(t.TempDir(), c.want)
+		if err := ExtractBinary(arc, dest, c.want); err != nil {
+			t.Fatalf("%s/%s: %v", c.archive, c.member, err)
+		}
+		b, err := os.ReadFile(dest)
+		if err != nil || string(b) != "arch-binary" {
+			t.Fatalf("%s/%s extracted %q err=%v", c.archive, c.member, string(b), err)
+		}
+	}
 }
 
 func TestNewer(t *testing.T) {

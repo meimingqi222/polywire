@@ -133,7 +133,8 @@ func SelectAsset(assets []Asset, goos, goarch, flavor string) (Asset, error) {
 					return a, nil
 				}
 			case "windows":
-				if strings.HasPrefix(n, "polywire-desktop-") && strings.Contains(n, "windows-"+goarch) && strings.HasSuffix(n, ".zip") {
+				if strings.HasPrefix(n, "polywire-desktop-") && strings.Contains(n, "windows-"+goarch) &&
+					(strings.HasSuffix(n, ".zip") || strings.HasSuffix(n, ".tar.gz")) {
 					return a, nil
 				}
 			case "linux":
@@ -419,13 +420,22 @@ func matchMember(path, want string) bool {
 	name := strings.ToLower(filepath.Base(path))
 	if want != "" {
 		w := strings.ToLower(filepath.Base(want))
-		return name == w || name == strings.TrimSuffix(w, ".exe")
+		base := strings.TrimSuffix(w, ".exe")
+		if name == w || name == base {
+			return true
+		}
+		// Release archives contain arch-suffixed binaries such as
+		// polywire-darwin-arm64 or polywire-windows-amd64.exe.
+		if strings.HasPrefix(name, base+"-") && !strings.HasPrefix(name, base+"-desktop") {
+			return strings.HasSuffix(name, ".exe") == strings.HasSuffix(w, ".exe")
+		}
+		return false
 	}
 	if runtime.GOOS == "windows" {
 		return strings.HasSuffix(name, ".exe") &&
 			(strings.Contains(name, "polywire") || strings.Contains(name, "desktop"))
 	}
-	return name == "polywire" || name == "polywire-desktop"
+	return name == "polywire" || strings.HasPrefix(name, "polywire-") || name == "polywire-desktop" || strings.HasPrefix(name, "polywire-desktop-")
 }
 
 // ReplaceBinary atomically swaps target with staged. On Windows the target
