@@ -1073,7 +1073,11 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	if checker == nil {
 		checker = update.NewChecker()
 	}
-	st, err := checker.Check(r.Context(), s.cfg.Version)
+	flavor := ""
+	if s.cfg.Mode == "desktop" {
+		flavor = "desktop"
+	}
+	st, err := checker.CheckFlavor(r.Context(), s.cfg.Version, flavor)
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, "update_error", err.Error())
 		return

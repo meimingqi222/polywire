@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"flag"
 	"fmt"
 	"log"
@@ -10,17 +11,22 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pwruntime "github.com/meimingqi222/polywire/kernel/runtime"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
 const (
 	desktopVersion    = "0.2.0-dev"
 	consoleWindowName = "polywire-console"
 )
+
+//go:embed updater_window.html
+var updaterWindowHTML string
 
 func main() {
 	host := flag.String("host", "", "gateway bind host (default 127.0.0.1 or saved setting)")
@@ -41,6 +47,8 @@ func main() {
 	}
 
 	var winMu sync.Mutex
+	var quitting atomic.Bool
+	updateCtx, cancelUpdates := context.WithCancel(context.Background())
 
 	app := application.New(application.Options{
 		Name:        "Polywire",
@@ -55,11 +63,30 @@ func main() {
 			Handler: gw.HTTPHandler,
 		},
 		OnShutdown: func() {
+			cancelUpdates()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = gw.Shutdown(ctx)
 		},
 	})
+
+	// Desktop self-update: silent startup check, then every 24 hours. When a
+	// newer release is found, Wails opens its updater window, downloads and
+	// verifies the desktop archive, and lets the user restart into it.
+	if err := app.Updater.Init(updater.Config{
+		CurrentVersion: desktopVersion,
+		Providers:      []updater.Provider{&polywireUpdateProvider{}},
+		Window: &updater.BuiltinWindow{
+			HTML: updaterWindowHTML,
+			Options: updater.WindowOptions{
+				Title: "Polywire 更新",
+			},
+		},
+	}); err != nil {
+		log.Printf("init updater: %v", err)
+	} else {
+		go autoCheckUpdates(updateCtx, app)
+	}
 
 	activeLocalURL := func() string {
 		st := gw.AuthStatus()
@@ -112,6 +139,18 @@ func main() {
 				InvisibleTitleBarHeight: 50,
 			},
 		})
+		// Keep the gateway and tray alive when the user closes the window on
+		// Windows/Linux, matching macOS's tray-first behaviour. The app only
+		// exits through the tray menu's Quit action.
+		if runtime.GOOS != "darwin" {
+			win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+				if quitting.Load() {
+					return
+				}
+				event.Cancel()
+				win.Hide()
+			})
+		}
 		win.Show()
 		win.Focus()
 	}
@@ -125,6 +164,13 @@ func main() {
 	menu.Add("打开 Polywire").OnClick(func(_ *application.Context) {
 		openConsole()
 	})
+	menu.Add("检查更新").OnClick(func(_ *application.Context) {
+		go func() {
+			if err := app.Updater.CheckAndInstall(updateCtx); err != nil {
+				log.Printf("manual update check failed: %v", err)
+			}
+		}()
+	})
 	menu.Add(fmt.Sprintf("复制网关地址 (%s)", activeLocalURL())).OnClick(func(_ *application.Context) {
 		app.Clipboard.SetText(activeLocalURL())
 	})
@@ -137,6 +183,7 @@ func main() {
 	})
 	menu.AddSeparator()
 	menu.Add("退出 Polywire").OnClick(func(_ *application.Context) {
+		quitting.Store(true)
 		app.Quit()
 	})
 	tray.SetMenu(menu)
@@ -156,5 +203,26 @@ func main() {
 	if err := app.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "polywire-desktop error: %v\n", err)
 		os.Exit(1)
+	}
+}
+
+func autoCheckUpdates(ctx context.Context, app *application.App) {
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			rel, err := app.Updater.Check(ctx)
+			if err != nil {
+				log.Printf("update check failed: %v", err)
+			} else if rel != nil {
+				if err := app.Updater.CheckAndInstall(ctx); err != nil {
+					log.Printf("update install failed: %v", err)
+				}
+			}
+			timer.Reset(24 * time.Hour)
+		}
 	}
 }

@@ -67,7 +67,7 @@ export function SettingsView({ meta, onChanged, advanced, themePref, onThemeChan
       setNotice({
         kind: "ok",
         text: st.updateAvailable
-          ? `发现新版本 ${st.latestVersion}，可运行 'polywire update --apply' 更新 CLI`
+          ? `发现新版本 ${st.latestVersion}；桌面端会自动提示下载安装，CLI 可运行 'polywire update --apply' 更新`
           : `当前版本 ${st.currentVersion} 已是最新`,
       })
     } catch (err) {
@@ -371,7 +371,7 @@ export function SettingsView({ meta, onChanged, advanced, themePref, onThemeChan
               <span className="settings-row-label">运行模式</span>
               {isDesktop && (
                 <span className="settings-row-hint">
-                  关闭窗口后仍在菜单栏托盘运行，编码工具不会断；可从托盘菜单退出或按 ⌘Q
+                  关闭窗口后仍在系统托盘运行，编码工具不会断；可从托盘菜单退出
                 </span>
               )}
             </div>
@@ -384,7 +384,11 @@ export function SettingsView({ meta, onChanged, advanced, themePref, onThemeChan
               <span className="settings-row-label">版本与更新</span>
               <span className="settings-row-hint">
                 当前 {meta?.version || "-"}
-                {updateCheck?.updateAvailable ? ` · 可更新至 ${updateCheck.latestVersion}` : ""}
+                {updateCheck?.updateAvailable
+                  ? ` · 可更新至 ${updateCheck.latestVersion}`
+                  : isDesktop
+                    ? " · 启动后自动检查，每 24 小时检查一次"
+                    : ""}
               </span>
             </div>
             <div className="settings-row-control">

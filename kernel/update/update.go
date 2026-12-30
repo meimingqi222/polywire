@@ -73,6 +73,12 @@ func NewChecker() *Checker {
 
 // Check fetches update.json and compares its version with current.
 func (c *Checker) Check(ctx context.Context, current string) (Status, error) {
+	return c.CheckFlavor(ctx, current, "")
+}
+
+// CheckFlavor is like Check but selects the release asset for the requested
+// flavor ("cli" or "desktop").
+func (c *Checker) CheckFlavor(ctx context.Context, current, flavor string) (Status, error) {
 	st := Status{CurrentVersion: normalizeVersion(current)}
 	if c.FeedURL == "" {
 		return st, errors.New("update feed URL is empty")
@@ -102,7 +108,7 @@ func (c *Checker) Check(ctx context.Context, current string) (Status, error) {
 	if st.LatestVersion == "" || !Newer(st.LatestVersion, st.CurrentVersion) {
 		return st, nil
 	}
-	asset, err := SelectAsset(m.Assets, runtime.GOOS, runtime.GOARCH, "")
+	asset, err := SelectAsset(m.Assets, runtime.GOOS, runtime.GOARCH, flavor)
 	if err != nil {
 		return st, err
 	}
