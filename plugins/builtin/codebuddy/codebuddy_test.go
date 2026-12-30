@@ -87,6 +87,12 @@ func TestWorkBuddyConnectionDefaults(t *testing.T) {
 	if got := resolveDomain(store.ProviderConnection{}); got != DefaultCNDomain {
 		t.Fatalf("CodeBuddy default domain = %q, want %q", got, DefaultCNDomain)
 	}
+	if got := ResolveBaseURL(store.ProviderConnection{Protocol: "workbuddy-native", BaseURL: "https://www.workbuddy.cn"}); got != "https://www.workbuddy.cn/v2" {
+		t.Fatalf("WorkBuddy CN base URL = %q, want https://www.workbuddy.cn/v2", got)
+	}
+	if got := resolveDomain(store.ProviderConnection{Protocol: "workbuddy-native", BaseURL: "https://www.workbuddy.cn/v2"}); got != DefaultCNDomain {
+		t.Fatalf("WorkBuddy CN domain = %q, want %q", got, DefaultCNDomain)
+	}
 }
 
 func TestCodebuddySSECleanerStripsPlaceholdersAndRepeatedToolNames(t *testing.T) {

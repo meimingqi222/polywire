@@ -355,6 +355,14 @@ func resolveDomain(conn store.ProviderConnection) string {
 			return strings.TrimSpace(v)
 		}
 	}
+	if raw := strings.TrimSpace(conn.BaseURL); raw != "" {
+		if u, err := url.Parse(raw); err == nil {
+			host := strings.ToLower(u.Hostname())
+			if strings.HasSuffix(host, "workbuddy.cn") || strings.HasSuffix(host, "codebuddy.cn") || strings.Contains(host, "tencent.com") {
+				return DefaultCNDomain
+			}
+		}
+	}
 	if isWorkBuddyConnection(conn) {
 		return DefaultWorkBuddyDomain
 	}
@@ -370,7 +378,7 @@ func deriveConversationID(connID, model string) string {
 func buildHeaders(dst http.Header, conn store.ProviderConnection, cred store.ApiCredential, model string) {
 	domain := resolveDomain(conn)
 	origin := "https://" + domain
-	isCN := strings.HasSuffix(strings.ToLower(domain), "codebuddy.cn") || strings.Contains(strings.ToLower(domain), "tencent.com")
+	isCN := strings.HasSuffix(strings.ToLower(domain), "codebuddy.cn") || strings.HasSuffix(strings.ToLower(domain), "workbuddy.cn") || strings.Contains(strings.ToLower(domain), "tencent.com")
 
 	dst.Set("Content-Type", "application/json")
 	dst.Set("Accept", "application/json")

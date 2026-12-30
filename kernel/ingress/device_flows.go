@@ -226,7 +226,9 @@ func startDeviceFlow(ctx context.Context, pluginID, region, proxyURL string) (*d
 
 	case "codebuddy", "workbuddy":
 		realm := normalizeCodebuddyRealm(region)
-		if pluginID == "workbuddy" {
+		// WorkBuddy defaults to the international service when no region is
+		// supplied, but the user can explicitly pick the domestic realm.
+		if pluginID == "workbuddy" && strings.TrimSpace(region) == "" {
 			realm = "intl"
 		}
 		apiBase := codebuddyRealmBases[realm]

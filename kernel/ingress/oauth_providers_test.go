@@ -323,7 +323,7 @@ func TestWorkBuddyBrowserPollFlow(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth-flows/start",
-		strings.NewReader(`{"pluginId":"workbuddy","protocol":"workbuddy-native","flowType":"device_flow","region":"cn"}`)))
+		strings.NewReader(`{"pluginId":"workbuddy","protocol":"workbuddy-native","flowType":"device_flow","region":"intl"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("start workbuddy: %d %s", rec.Code, rec.Body.String())
 	}
@@ -336,6 +336,43 @@ func TestWorkBuddyBrowserPollFlow(t *testing.T) {
 	conn := srv.engine.Store.List()[0]
 	if conn.PluginID != "workbuddy" || conn.Protocol != "workbuddy-native" || conn.BaseURL != s.URL || conn.Headers["x-domain"] != "www.workbuddy.ai" || conn.Credentials[0].Context["refreshToken"] != "wb-rt" {
 		t.Fatalf("workbuddy connection fields wrong: %+v", conn)
+	}
+}
+
+func TestWorkBuddyBrowserPollFlowCN(t *testing.T) {
+	oldBases := codebuddyRealmBases["cn"]
+	defer func() { codebuddyRealmBases["cn"] = oldBases }()
+
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v2/plugin/auth/state":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"state":"wb-cn-state-1","authUrl":"http://wb-cn-auth.example/login"}}`))
+		case "/v2/plugin/auth/token":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"accessToken":"wb-cn-jwt","refreshToken":"wb-cn-rt","expiresIn":7200,"domain":"www.codebuddy.cn"}}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer s.Close()
+	codebuddyRealmBases["cn"] = s.URL
+
+	srv := newOAuthTestServer(t)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth-flows/start",
+		strings.NewReader(`{"pluginId":"workbuddy","protocol":"workbuddy-native","flowType":"device_flow","region":"cn"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("start workbuddy cn: %d %s", rec.Code, rec.Body.String())
+	}
+	var sess AuthFlowSession
+	_ = json.Unmarshal(rec.Body.Bytes(), &sess)
+	if sess.VerificationURL != "http://wb-cn-auth.example/login" {
+		t.Fatalf("workbuddy cn verification URL wrong: %q", sess.VerificationURL)
+	}
+	waitFlowDone(t, srv, sess.ID)
+	conn := srv.engine.Store.List()[0]
+	if conn.PluginID != "workbuddy" || conn.Protocol != "workbuddy-native" || conn.BaseURL != s.URL || conn.Headers["x-domain"] != "www.codebuddy.cn" || conn.Credentials[0].Context["refreshToken"] != "wb-cn-rt" {
+		t.Fatalf("workbuddy cn connection fields wrong: %+v", conn)
 	}
 }
 

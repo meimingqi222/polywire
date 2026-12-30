@@ -44,7 +44,7 @@ const PRESETS: Record<string, Preset> = {
   minimax: { monogram: "MM", brandColor: "#f0544f", description: "MiniMax Coding Plan" },
   xai: { monogram: "X", brandColor: "#111111", description: "xAI Grok OAuth 授权或 API Key" },
   codebuddy: { monogram: "B", brandColor: "#07c160", description: "腾讯云代码助手" },
-  workbuddy: { monogram: "W", brandColor: "#2563eb", description: "腾讯 WorkBuddy（CodeBuddy 国际版）" },
+  workbuddy: { monogram: "W", brandColor: "#2563eb", description: "腾讯 WorkBuddy（支持国内 / 国际版）" },
   qoder: { monogram: "Q", brandColor: "#2b3a55", description: "Qoder 账号授权登录（国内 / 国际版）" },
   stepfun: { monogram: "SF", brandColor: "#4c6ef5", description: "阶跃星辰 StepFun 账号授权登录" },
   zcode: { monogram: "ZC", brandColor: "#2563eb", description: "智谱 GLM Coding / Z.ai 账号授权" },
