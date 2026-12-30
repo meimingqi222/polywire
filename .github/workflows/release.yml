@@ -136,7 +136,13 @@ jobs:
           VER: ${{ env.VER }}
         run: |
           set -euo pipefail
-          python3 scripts/gen-update-json.py "https://github.com/$GH_REPO/releases/download/$TAG" "$VER" artifacts/update.json
+          NOTES_FILE="release-notes/${TAG}.md"
+          if [[ ! -f "$NOTES_FILE" ]]; then NOTES_FILE="release-notes/${VER}.md"; fi
+          if [[ -f "$NOTES_FILE" ]]; then
+            python3 scripts/gen-update-json.py "https://github.com/$GH_REPO/releases/download/$TAG" "$VER" artifacts/update.json "$NOTES_FILE"
+          else
+            python3 scripts/gen-update-json.py "https://github.com/$GH_REPO/releases/download/$TAG" "$VER" artifacts/update.json
+          fi
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}

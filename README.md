@@ -83,6 +83,8 @@ macOS 用户可以直接打开 `bin/Polywire.app`，桌面端会自动启动本�
 
 Windows/Linux 桌面端关闭窗口后也会留在系统托盘运行，不会中断网关；退出请使用托盘菜单里的「退出 Polywire」。桌面端启动约 5 秒后会自动检查更新，之后每 24 小时检查一次；发现新版本会弹出更新窗口并自动下载，点击「重启并应用」即可完成更新。CLI 仍可手动执行 `polywire update --apply`。
 
+每次发版可在 `release-notes/v<version>.md` 写入 Markdown 发布说明，发布时会写入 `update.json` 并显示在桌面端更新窗口。
+
 ### 数据目录
 
 默认数据目录为 `~/.local/share/polywire`，可通过 `--data-dir` 或环境变量 `POLYWIRE_DATA_DIR` 覆盖：

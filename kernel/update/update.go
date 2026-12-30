@@ -40,6 +40,7 @@ type Asset struct {
 type Manifest struct {
 	Version string  `json:"version"`
 	Tag     string  `json:"tag,omitempty"`
+	Notes   string  `json:"notes,omitempty"`
 	Assets  []Asset `json:"assets"`
 }
 
@@ -52,6 +53,7 @@ type Status struct {
 	DownloadURL     string `json:"downloadUrl,omitempty"`
 	SHA256          string `json:"sha256,omitempty"`
 	Size            int64  `json:"size,omitempty"`
+	Notes           string `json:"notes,omitempty"`
 }
 
 // Checker queries release metadata and resolves the asset for the running platform.
@@ -108,6 +110,7 @@ func (c *Checker) CheckFlavor(ctx context.Context, current, flavor string) (Stat
 	if st.LatestVersion == "" || !Newer(st.LatestVersion, st.CurrentVersion) {
 		return st, nil
 	}
+	st.Notes = m.Notes
 	asset, err := SelectAsset(m.Assets, runtime.GOOS, runtime.GOARCH, flavor)
 	if err != nil {
 		return st, err

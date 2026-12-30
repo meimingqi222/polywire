@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Generate update.json for a release directory."""
+"""Generate update.json for a release directory.
+
+Usage: gen-update-json.py <url-base> <version> <out> [notes-file]
+"""
 import hashlib
 import json
 import os
@@ -7,9 +10,17 @@ import sys
 
 
 def main() -> None:
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: gen-update-json.py <url-base> <version> <out>")
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit("usage: gen-update-json.py <url-base> <version> <out> [notes-file]")
     base, version, out = sys.argv[1].rstrip("/"), sys.argv[2], sys.argv[3]
+    notes = ""
+    if len(sys.argv) == 5:
+        notes_path = sys.argv[4]
+        if os.path.isfile(notes_path):
+            with open(notes_path, encoding="utf-8") as f:
+                notes = f.read().strip()
+        else:
+            raise SystemExit(f"notes file not found: {notes_path}")
     directory = os.path.dirname(out) or "."
     assets = []
     for name in sorted(os.listdir(directory)):
@@ -29,8 +40,11 @@ def main() -> None:
             "size": os.path.getsize(path),
             "sha256": h.hexdigest(),
         })
+    manifest = {"version": version.lstrip("v"), "tag": version, "assets": assets}
+    if notes:
+        manifest["notes"] = notes
     with open(out, "w") as f:
-        json.dump({"version": version.lstrip("v"), "tag": version, "assets": assets}, f, indent=2)
+        json.dump(manifest, f, indent=2)
         f.write("\n")
 
 

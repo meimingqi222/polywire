@@ -41,6 +41,7 @@ func TestPolywireUpdateProviderCheckAndDownload(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(update.Manifest{
 			Version: "9.9.9",
 			Tag:     "v9.9.9",
+			Notes:   "## 更新内容\n- 测试说明",
 			Assets: []update.Asset{{
 				Name:   assetName,
 				URL:    serverURL + "/asset",
@@ -70,6 +71,9 @@ func TestPolywireUpdateProviderCheckAndDownload(t *testing.T) {
 	}
 	if rel.Version != "9.9.9" || rel.Artifact.Filename != assetName {
 		t.Fatalf("release = %+v, want version 9.9.9 artifact %s", rel, assetName)
+	}
+	if rel.Notes != "## 更新内容\n- 测试说明" {
+		t.Fatalf("release notes = %q", rel.Notes)
 	}
 	if rel.Verification == nil || rel.Verification.DigestAlgo != "sha256" {
 		t.Fatalf("verification = %+v, want sha256", rel.Verification)

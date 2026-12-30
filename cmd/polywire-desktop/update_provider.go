@@ -41,6 +41,7 @@ func (p *polywireUpdateProvider) Check(ctx context.Context, req updater.CheckReq
 	return &updater.Release{
 		Version: st.LatestVersion,
 		Name:    "Polywire " + st.LatestVersion,
+		Notes:   st.Notes,
 		Artifact: updater.Artifact{
 			Filename: st.AssetName,
 			Size:     st.Size,
