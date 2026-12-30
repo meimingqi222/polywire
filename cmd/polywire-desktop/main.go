@@ -20,20 +20,32 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
-const (
-	desktopVersion    = "0.2.0-dev"
-	consoleWindowName = "polywire-console"
-)
+const consoleWindowName = "polywire-console"
+
+// desktopVersion is overridden at build time via -X main.desktopVersion=...
+// It must stay a var (not a const) for the linker -X flag to take effect.
+var desktopVersion = "0.2.0-dev"
 
 //go:embed updater_window.html
 var updaterWindowHTML string
 
 func main() {
+	// The updater relaunches this binary in helper mode to swap the app while
+	// it is not running. Handle that before starting the gateway or parsing
+	// flags, otherwise the helper fails to bind the port and never signals
+	// readiness, leaving "Restart & Apply" stuck.
+	updater.HandleHelperMode()
+
 	host := flag.String("host", "", "gateway bind host (default 127.0.0.1 or saved setting)")
 	port := flag.Int("port", 4141, "gateway bind port")
 	dataDir := flag.String("data-dir", pwruntime.DefaultDataDir(), "data directory")
 	startHidden := flag.Bool("tray", false, "start minimized to system tray without opening WebView")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(desktopVersion)
+		return
+	}
 
 	gw, err := pwruntime.Start(context.Background(), pwruntime.Config{
 		Host:    *host,
@@ -87,6 +99,20 @@ func main() {
 	} else {
 		go autoCheckUpdates(updateCtx, app)
 	}
+	// Handle the updater window's Restart button ourselves so a helper/swap
+	// failure is shown in the window instead of being silently swallowed by
+	// the framework's fire-and-forget listener.
+	app.Event.On("polywire:updater:restart", func(_ *application.CustomEvent) {
+		go func() {
+			if err := app.Updater.Restart(updateCtx); err != nil {
+				log.Printf("update restart failed: %v", err)
+				app.Event.Emit("wails:updater:error", updater.ErrorInfo{
+					Stage:   updater.StageInstall,
+					Message: "重启更新失败：" + err.Error(),
+				})
+			}
+		}()
+	})
 
 	activeLocalURL := func() string {
 		st := gw.AuthStatus()

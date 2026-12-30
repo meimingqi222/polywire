@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
   Check,
   CheckCircle2,
@@ -403,7 +404,7 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
       : "claude"
   const hasAutoFlow = selectedPlugin?.authFlows?.some((f) => f.type === "oauth_pkce" || f.type === "device_flow")
 
-  return (
+  return createPortal(
     <div
       className="modal-backdrop"
       onClick={(e) => {
@@ -797,6 +798,7 @@ export function AddProviderWizard({ plugins, onClose, onDone }: Props) {
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { X } from "lucide-react"
 
 interface ModalProps {
@@ -19,7 +20,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
     return () => window.removeEventListener("keydown", onKey)
   }, [onClose])
 
-  return (
+  return createPortal(
     <div
       className="modal-backdrop"
       onClick={(e) => {
@@ -36,6 +37,7 @@ export function Modal({ title, onClose, children, footer, wide }: ModalProps) {
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

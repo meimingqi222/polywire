@@ -683,7 +683,7 @@ body {
   if (els.btnSkip)    els.btnSkip.addEventListener   ("click", function () { Events.Emit("wails:updater:user:skip"); });
   if (els.btnRemind)  els.btnRemind.addEventListener ("click", function () { Events.Emit("wails:updater:user:remind"); });
   if (els.btnCancel)  els.btnCancel.addEventListener ("click", function () { Events.Emit("wails:updater:user:cancel"); });
-  if (els.btnRestart) els.btnRestart.addEventListener("click", function () { Events.Emit("wails:updater:user:restart"); });
+  if (els.btnRestart) els.btnRestart.addEventListener("click", function () { Events.Emit("polywire:updater:restart"); });
   if (els.btnRetry)   els.btnRetry.addEventListener  ("click", function () { Events.Emit("wails:updater:user:install"); });
 
   /* Wails queues ExecJS calls (including dispatchWailsEvent pushes) until
