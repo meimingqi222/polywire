@@ -89,7 +89,8 @@ jobs:
             export PATH="$PATH:/c/Program Files (x86)/NSIS"
           fi
           VER="${RELEASE_VERSION#v}"
-          makensis -DVERSION="$VER" scripts/installer-windows.nsi
+          # NSIS resolves the script's relative File/OutFile paths from the cwd.
+          (cd scripts && makensis -DVERSION="$VER" installer-windows.nsi)
       - name: Upload packaged artifacts
         uses: actions/upload-artifact@v4
         with:
