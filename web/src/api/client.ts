@@ -17,6 +17,7 @@ import type {
   UpdateCheckResponse,
   RoutingConfig,
   RoutingGroup,
+  SpeedStats,
   StatsBucket,
   StatsOverview,
   SupervisedStatus,
@@ -202,6 +203,8 @@ export const api = {
     ),
   statsModels: (hours = 24) =>
     request<{ models: ModelStats[] }>(`/api/v1/stats/models?hours=${hours}`),
+  statsSpeed: (hours = 24, bucketMs = 3600_000, groupBy = "provider") =>
+    request<SpeedStats>(`/api/v1/stats/speed?hours=${hours}&bucketMs=${bucketMs}&groupBy=${encodeURIComponent(groupBy)}`),
   recentLogs: (limit = 100) =>
     request<{ logs: RequestLogEntry[] }>(`/api/v1/logs/requests?limit=${limit}`),
 

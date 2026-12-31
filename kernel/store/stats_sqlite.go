@@ -27,6 +27,7 @@ type RequestLogEntry struct {
 	ConnectionID     string            `json:"connectionId"`
 	ConnectionName   string            `json:"connectionName"`
 	Protocol         string            `json:"protocol"`
+	PluginID         string            `json:"pluginId,omitempty"`
 	CredentialID     string            `json:"credentialId"`
 	Stream           bool              `json:"stream"`
 	Translated       bool              `json:"translated"`
@@ -38,6 +39,7 @@ type RequestLogEntry struct {
 	CacheWriteTokens int               `json:"cacheWriteTokens"`
 	DurationMs       int64             `json:"durationMs"`
 	TTFTMs           int64             `json:"ttftMs,omitempty"`
+	FirstTokenMs     int64             `json:"firstTokenMs,omitempty"`
 	TranslationMs    int64             `json:"translationMs,omitempty"`
 	RequestBody      string            `json:"requestBody,omitempty"`
 	ResponseBody     string            `json:"responseBody,omitempty"`
@@ -192,6 +194,7 @@ CREATE TABLE IF NOT EXISTS request_logs (
 	connection_id TEXT NOT NULL DEFAULT '',
 	connection_name TEXT NOT NULL DEFAULT '',
 	protocol TEXT NOT NULL DEFAULT '',
+	plugin_id TEXT NOT NULL DEFAULT '',
 	credential_id TEXT NOT NULL DEFAULT '',
 	stream INTEGER NOT NULL DEFAULT 0,
 	translated INTEGER NOT NULL DEFAULT 0,
@@ -203,6 +206,7 @@ CREATE TABLE IF NOT EXISTS request_logs (
 	cache_write_tokens INTEGER NOT NULL DEFAULT 0,
 	duration_ms INTEGER NOT NULL DEFAULT 0,
 	ttft_ms INTEGER NOT NULL DEFAULT 0,
+	first_token_ms INTEGER NOT NULL DEFAULT 0,
 	translation_ms INTEGER NOT NULL DEFAULT 0,
 	request_body TEXT NOT NULL DEFAULT '',
 	response_body TEXT NOT NULL DEFAULT '',
@@ -223,6 +227,8 @@ CREATE TABLE IF NOT EXISTS gateway_settings (
 	}
 	// Migrate older databases that predate body/header capture columns.
 	for col, ddl := range map[string]string{
+		"plugin_id":        "ALTER TABLE request_logs ADD COLUMN plugin_id TEXT NOT NULL DEFAULT ''",
+		"first_token_ms":   "ALTER TABLE request_logs ADD COLUMN first_token_ms INTEGER NOT NULL DEFAULT 0",
 		"request_body":     "ALTER TABLE request_logs ADD COLUMN request_body TEXT NOT NULL DEFAULT ''",
 		"response_body":    "ALTER TABLE request_logs ADD COLUMN response_body TEXT NOT NULL DEFAULT ''",
 		"request_headers":  "ALTER TABLE request_logs ADD COLUMN request_headers TEXT NOT NULL DEFAULT ''",
@@ -366,11 +372,11 @@ func (s *StatsStore) insertBatch(batch []RequestLogEntry) error {
 	stmt, err := tx.Prepare(`
 INSERT INTO request_logs (
 	timestamp_ms, user_id, model, upstream_model, source_endpoint, target_endpoint,
-	connection_id, connection_name, protocol, credential_id, stream, translated,
+	connection_id, connection_name, protocol, plugin_id, credential_id, stream, translated,
 	status_code, error_message, input_tokens, output_tokens, cache_read_tokens,
-	cache_write_tokens, duration_ms, ttft_ms, translation_ms,
+	cache_write_tokens, duration_ms, ttft_ms, first_token_ms, translation_ms,
 	request_body, response_body, request_headers, response_headers, bodies_truncated
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
@@ -380,9 +386,9 @@ INSERT INTO request_logs (
 	for _, e := range batch {
 		if _, err := stmt.Exec(
 			e.TimestampMs, e.UserID, e.Model, e.UpstreamModel, e.SourceEndpoint, e.TargetEndpoint,
-			e.ConnectionID, e.ConnectionName, e.Protocol, e.CredentialID, boolToInt(e.Stream), boolToInt(e.Translated),
+			e.ConnectionID, e.ConnectionName, e.Protocol, e.PluginID, e.CredentialID, boolToInt(e.Stream), boolToInt(e.Translated),
 			e.StatusCode, e.ErrorMessage, e.InputTokens, e.OutputTokens, e.CacheReadTokens,
-			e.CacheWriteTokens, e.DurationMs, e.TTFTMs, e.TranslationMs,
+			e.CacheWriteTokens, e.DurationMs, e.TTFTMs, e.FirstTokenMs, e.TranslationMs,
 			e.RequestBody, e.ResponseBody, encodeHeaderMap(e.RequestHeaders), encodeHeaderMap(e.ResponseHeaders), boolToInt(e.BodiesTruncated),
 		); err != nil {
 			_ = tx.Rollback()
@@ -518,9 +524,9 @@ func (s *StatsStore) RecentLogs(ctx context.Context, limit int) ([]RequestLogEnt
 	rows, err := s.db.QueryContext(ctx, `
 SELECT
 	id, timestamp_ms, user_id, model, upstream_model, source_endpoint, target_endpoint,
-	connection_id, connection_name, protocol, credential_id, stream, translated,
+	connection_id, connection_name, protocol, plugin_id, credential_id, stream, translated,
 	status_code, error_message, input_tokens, output_tokens, cache_read_tokens,
-	cache_write_tokens, duration_ms, ttft_ms, translation_ms,
+	cache_write_tokens, duration_ms, ttft_ms, first_token_ms, translation_ms,
 	request_body, response_body, request_headers, response_headers, bodies_truncated
 FROM request_logs
 ORDER BY id DESC
@@ -537,9 +543,9 @@ LIMIT ?`, limit)
 		var reqHeadersRaw, respHeadersRaw string
 		if err := rows.Scan(
 			&e.ID, &e.TimestampMs, &e.UserID, &e.Model, &e.UpstreamModel, &e.SourceEndpoint, &e.TargetEndpoint,
-			&e.ConnectionID, &e.ConnectionName, &e.Protocol, &e.CredentialID, &streamInt, &transInt,
+			&e.ConnectionID, &e.ConnectionName, &e.Protocol, &e.PluginID, &e.CredentialID, &streamInt, &transInt,
 			&e.StatusCode, &e.ErrorMessage, &e.InputTokens, &e.OutputTokens, &e.CacheReadTokens,
-			&e.CacheWriteTokens, &e.DurationMs, &e.TTFTMs, &e.TranslationMs,
+			&e.CacheWriteTokens, &e.DurationMs, &e.TTFTMs, &e.FirstTokenMs, &e.TranslationMs,
 			&e.RequestBody, &e.ResponseBody, &reqHeadersRaw, &respHeadersRaw, &truncInt,
 		); err != nil {
 			return nil, err

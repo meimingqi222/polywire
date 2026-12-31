@@ -241,6 +241,80 @@ export interface ModelStats {
   avgDurationMs: number
 }
 
+export interface SpeedSummary {
+  totalRequests: number
+  successRequests: number
+  errorRequests: number
+  streamRequests: number
+  ttftSamples: number
+  speedSamples: number
+  outputTokens: number
+  generationMs: number
+  avgTtftMs: number
+  p50TtftMs: number
+  p95TtftMs: number
+  avgOutputTokensPerSec: number
+  p05OutputTokensPerSec: number
+  speedCoverage: number
+}
+
+export interface SpeedBucket {
+  bucketMs: number
+  requests: number
+  errors: number
+  ttftSamples: number
+  speedSamples: number
+  outputTokens: number
+  generationMs: number
+  avgTtftMs: number
+  outputTokensPerSec: number
+}
+
+export interface SpeedGroupStats {
+  key: string
+  label: string
+  pluginId?: string
+  connectionId?: string
+  connectionName?: string
+  credentialId?: string
+  model?: string
+  protocol?: string
+  requests: number
+  errors: number
+  successRate: number
+  ttftSamples: number
+  speedSamples: number
+  outputTokens: number
+  generationMs: number
+  avgTtftMs: number
+  p95TtftMs: number
+  outputTokensPerSec: number
+  p05OutputTokensPerSec: number
+}
+
+export interface SpeedRequestStats {
+  timestampMs: number
+  pluginId?: string
+  connectionId?: string
+  connectionName?: string
+  credentialId?: string
+  model: string
+  upstreamModel?: string
+  protocol?: string
+  ttftMs: number
+  generationMs: number
+  durationMs: number
+  outputTokens: number
+  outputTokensPerSec: number
+}
+
+export interface SpeedStats {
+  summary: SpeedSummary
+  buckets: SpeedBucket[]
+  groups: SpeedGroupStats[]
+  slowRequests: SpeedRequestStats[]
+}
+
 export interface RequestLogEntry {
   id?: number
   timestampMs: number
@@ -252,6 +326,7 @@ export interface RequestLogEntry {
   connectionId?: string
   connectionName?: string
   protocol: string
+  pluginId?: string
   credentialId?: string
   stream: boolean
   translated: boolean
@@ -263,6 +338,7 @@ export interface RequestLogEntry {
   cacheWriteTokens: number
   durationMs: number
   ttftMs?: number
+  firstTokenMs?: number
   translationMs?: number
   requestBody?: string
   responseBody?: string

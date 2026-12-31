@@ -50,6 +50,7 @@ type DispatchMetric struct {
 	ConnectionID     string            `json:"connectionId"`
 	ConnectionName   string            `json:"connectionName"`
 	Protocol         string            `json:"protocol"`
+	PluginID         string            `json:"pluginId,omitempty"`
 	CredentialID     string            `json:"credentialId"`
 	Stream           bool              `json:"stream"`
 	Translated       bool              `json:"translated"`
@@ -61,6 +62,7 @@ type DispatchMetric struct {
 	CacheWriteTokens int               `json:"cacheWriteTokens"`
 	DurationMs       int64             `json:"durationMs"`
 	TTFTMs           int64             `json:"ttftMs,omitempty"`
+	FirstTokenMs     int64             `json:"firstTokenMs,omitempty"`
 	TranslationMs    int64             `json:"translationMs,omitempty"`
 	RequestBody      string            `json:"requestBody,omitempty"`
 	ResponseBody     string            `json:"responseBody,omitempty"`
@@ -191,7 +193,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 	}
 	if len(targets) == 0 {
 		nr := e.buildNoRouteError(req, conns, nowMs)
-		e.emitMetric(startedAt, req, noRouteMetricTarget(req, nr), nr.httpStatus(), nr.Error(), nil, nil, false, 0, 0)
+		e.emitMetric(startedAt, req, noRouteMetricTarget(req, nr), nr.httpStatus(), nr.Error(), nil, nil, false, 0, 0, 0)
 		return nil, nr
 	}
 
@@ -343,7 +345,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				if req.SourceEndpoint == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
 					e.bindResponseContinuation(req.UserID, responseIDFromBody(res.Body), target)
 				}
-				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, translationMs, plan.CacheKey)
+				e.emitMetric(startedAt, req, target, res.StatusCode, "", res.Body, res.Headers, false, 0, 0, translationMs, plan.CacheKey)
 				return res, nil
 			}
 			// Streaming: bind releaseSlot + stream body cleanup to res.Close() (idempotent via sync.Once)
@@ -366,29 +368,31 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 				upstreamWriter := io.Writer(capWriter)
 				var scanWriter *sseScanWriter
 				streamResponseID := ""
-				if watchAutoUsage || watchResponseID {
-					lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
-					scanWriter = &sseScanWriter{
-						w:      capWriter,
-						parser: sse.NewParser(),
-						onFrame: func(frame wire.SSEFrame) {
-							if watchResponseID && streamResponseID == "" {
-								if id := responseIDFromBody(frame.Data); id != "" {
-									streamResponseID = id
-									e.bindResponseContinuation(req.UserID, id, target)
-								}
+				var firstTokenMs int64
+				lane := routing.LaneAuthKey(target.ConnectionID, target.CredentialID)
+				scanWriter = &sseScanWriter{
+					w:      capWriter,
+					parser: sse.NewParser(),
+					onFrame: func(frame wire.SSEFrame) {
+						if firstTokenMs == 0 && frameHasContentToken(frame.Data, req.SourceEndpoint) {
+							firstTokenMs = time.Since(startedAt).Milliseconds()
+						}
+						if watchResponseID && streamResponseID == "" {
+							if id := responseIDFromBody(frame.Data); id != "" {
+								streamResponseID = id
+								e.bindResponseContinuation(req.UserID, id, target)
 							}
-							if watchAutoUsage {
-								var usage DispatchMetric
-								applyUsageFromJSON(frame.Data, &usage)
-								if usage.CacheReadTokens > 0 {
-									e.Affinity.NoteCacheRead(plan.CacheKey, lane, int64(usage.CacheReadTokens))
-								}
+						}
+						if watchAutoUsage {
+							var usage DispatchMetric
+							applyUsageFromJSON(frame.Data, &usage)
+							if usage.CacheReadTokens > 0 {
+								e.Affinity.NoteCacheRead(plan.CacheKey, lane, int64(usage.CacheReadTokens))
 							}
-						},
-					}
-					upstreamWriter = scanWriter
+						}
+					},
 				}
+				upstreamWriter = scanWriter
 				werr := origWrite(upstreamWriter, flusher)
 				if scanWriter != nil {
 					scanWriter.Flush()
@@ -405,7 +409,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 						errMsg = werr.Error()
 					}
 				}
-				e.emitMetric(startedAt, req, target, res.StatusCode, errMsg, capWriter.buf.Bytes(), res.Headers, capWriter.truncated, ttftMs, translationMs, plan.CacheKey)
+				e.emitMetric(startedAt, req, target, res.StatusCode, errMsg, capWriter.buf.Bytes(), res.Headers, capWriter.truncated, ttftMs, firstTokenMs, translationMs, plan.CacheKey)
 				return werr
 			}
 			return res, nil
@@ -417,7 +421,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 		lastTranslationMs = translationMs
 
 		if errors.Is(err, replay.ErrPreviousResponseNotFound) {
-			e.emitMetric(startedAt, req, target, http.StatusBadRequest, err.Error(), nil, nil, false, 0, translationMs)
+			e.emitMetric(startedAt, req, target, http.StatusBadRequest, err.Error(), nil, nil, false, 0, 0, translationMs)
 			return nil, err
 		}
 		// Semantic incompatibility MUST NOT cool down a healthy upstream credential.
@@ -469,7 +473,7 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 			}
 			// Other 4xx client errors do not retry across accounts
 			if upErr.StatusCode >= 400 && upErr.StatusCode < 500 {
-				e.emitMetric(startedAt, req, target, upErr.StatusCode, upErr.Error(), nil, nil, false, 0, translationMs)
+				e.emitMetric(startedAt, req, target, upErr.StatusCode, upErr.Error(), nil, nil, false, 0, 0, translationMs)
 				return nil, upErr
 			}
 		}
@@ -478,11 +482,11 @@ func (e *Engine) Dispatch(ctx context.Context, req *Request) (*Result, error) {
 		if lastTarget.UpstreamModelID == "" {
 			lastTarget = routing.RouteTarget{UpstreamModelID: req.Model, Endpoint: req.SourceEndpoint}
 		}
-		e.emitMetric(startedAt, req, lastTarget, errorHTTPStatus(lastErr), lastErr.Error(), nil, nil, false, 0, lastTranslationMs)
+		e.emitMetric(startedAt, req, lastTarget, errorHTTPStatus(lastErr), lastErr.Error(), nil, nil, false, 0, 0, lastTranslationMs)
 		return nil, lastErr
 	}
 	nr := &NoRouteError{Model: req.Model, Endpoint: req.SourceEndpoint}
-	e.emitMetric(startedAt, req, noRouteMetricTarget(req, nr), nr.httpStatus(), nr.Error(), nil, nil, false, 0, 0)
+	e.emitMetric(startedAt, req, noRouteMetricTarget(req, nr), nr.httpStatus(), nr.Error(), nil, nil, false, 0, 0, 0)
 	return nil, nr
 }
 
@@ -548,6 +552,7 @@ func (e *Engine) emitMetric(
 	respHeaders http.Header,
 	respTruncated bool,
 	ttftMs int64,
+	firstTokenMs int64,
 	translationMs int64,
 	affinityCacheKeys ...string,
 ) {
@@ -561,6 +566,7 @@ func (e *Engine) emitMetric(
 		ConnectionID:   target.ConnectionID,
 		ConnectionName: target.ConnectionName,
 		Protocol:       target.Protocol,
+		PluginID:       pluginIDForProtocol(e.Bus, target.Protocol),
 		CredentialID:   target.CredentialID,
 		Stream:         req.Stream,
 		Translated:     target.IsTranslated,
@@ -568,6 +574,7 @@ func (e *Engine) emitMetric(
 		ErrorMessage:   errMsg,
 		DurationMs:     time.Since(startedAt).Milliseconds(),
 		TTFTMs:         ttftMs,
+		FirstTokenMs:   firstTokenMs,
 		TranslationMs:  translationMs,
 	}
 	level := strings.ToLower(strings.TrimSpace(req.CaptureLevel))
@@ -895,6 +902,109 @@ func applyUsageMap(u map[string]any, m *DispatchMetric) {
 			m.CacheWriteTokens = cacheCreate
 		}
 	}
+}
+
+func pluginIDForProtocol(bus *pluginbus.Registry, protocol string) string {
+	if bus == nil {
+		return ""
+	}
+	if p, ok := bus.ByProtocol(protocol); ok && p != nil {
+		return p.Manifest().ID
+	}
+	return ""
+}
+
+func frameHasContentToken(data []byte, endpoint string) bool {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("[DONE]")) || trimmed[0] != '{' {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(trimmed, &root) != nil {
+		return false
+	}
+	switch endpoint {
+	case "chat":
+		return chatFrameHasContent(root)
+	case "messages":
+		return messagesFrameHasContent(root)
+	case "responses":
+		return responsesFrameHasContent(root)
+	case "gemini":
+		return geminiFrameHasContent(root)
+	default:
+		return chatFrameHasContent(root) || messagesFrameHasContent(root) || responsesFrameHasContent(root) || geminiFrameHasContent(root)
+	}
+}
+
+func tokenTextValue(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x) != ""
+	case []any:
+		for _, item := range x {
+			if tokenTextValue(item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, key := range []string{"text", "content", "thinking"} {
+			if tokenTextValue(x[key]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func chatFrameHasContent(root map[string]any) bool {
+	choices, _ := root["choices"].([]any)
+	for _, raw := range choices {
+		choice, _ := raw.(map[string]any)
+		for _, key := range []string{"delta", "message"} {
+			msg, _ := choice[key].(map[string]any)
+			for _, field := range []string{"content", "reasoning_content", "refusal"} {
+				if tokenTextValue(msg[field]) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func messagesFrameHasContent(root map[string]any) bool {
+	typ, _ := root["type"].(string)
+	if typ != "content_block_delta" {
+		return false
+	}
+	delta, _ := root["delta"].(map[string]any)
+	return tokenTextValue(delta["text"]) || tokenTextValue(delta["thinking"])
+}
+
+func responsesFrameHasContent(root map[string]any) bool {
+	typ, _ := root["type"].(string)
+	if strings.HasSuffix(typ, ".delta") && (strings.Contains(typ, "output_text") || strings.Contains(typ, "reasoning")) {
+		if tokenTextValue(root["delta"]) {
+			return true
+		}
+	}
+	if typ == "response.completed" || typ == "response.output_item.done" {
+		return tokenTextValue(root["response"]) || tokenTextValue(root["item"])
+	}
+	return false
+}
+
+func geminiFrameHasContent(root map[string]any) bool {
+	candidates, _ := root["candidates"].([]any)
+	for _, raw := range candidates {
+		candidate, _ := raw.(map[string]any)
+		content, _ := candidate["content"].(map[string]any)
+		if tokenTextValue(content["parts"]) {
+			return true
+		}
+	}
+	return false
 }
 
 type firstWriteObserver struct {

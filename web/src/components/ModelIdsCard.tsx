@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Check, Copy, Search } from "lucide-react"
+import { Check, ChevronDown, ChevronUp, Copy, Search } from "lucide-react"
 import { ProviderIcon } from "./ProviderIcon"
 
 export interface ModelIdGroup {
@@ -22,6 +22,7 @@ interface Props {
 export function ModelIdsCard({ groups, selectedModel, onSelect }: Props) {
   const [query, setQuery] = useState("")
   const [copied, setCopied] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
 
   const total = useMemo(() => groups.reduce((n, g) => n + g.modelIds.length, 0), [groups])
 
@@ -57,18 +58,24 @@ export function ModelIdsCard({ groups, selectedModel, onSelect }: Props) {
         <span className="section-note" style={{ margin: 0 }}>
           共 {total} 个 · 按 Provider 分组，同 Provider 多账号已合并 · 点击选择并复制
         </span>
-        <div style={{ marginLeft: "auto", position: "relative", flexShrink: 0 }}>
-          <Search
-            size={13}
-            style={{ position: "absolute", left: 8, top: "50%", translate: "0 -50%", color: "var(--ink-muted)" }}
-          />
-          <input
-            className="input"
-            style={{ width: 210, paddingLeft: 26, height: 28, fontSize: 12 }}
-            placeholder="搜索模型 ID / Provider"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <div style={{ position: "relative" }}>
+            <Search
+              size={13}
+              style={{ position: "absolute", left: 8, top: "50%", translate: "0 -50%", color: "var(--ink-muted)" }}
+            />
+            <input
+              className="input"
+              style={{ width: 190, paddingLeft: 26, height: 28, fontSize: 12 }}
+              placeholder="搜索模型 ID / Provider"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => setExpanded((v) => !v)}>
+            {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            {expanded ? "收起" : "展开全部"}
+          </button>
         </div>
       </div>
 
@@ -112,8 +119,8 @@ export function ModelIdsCard({ groups, selectedModel, onSelect }: Props) {
                   {group.accountCount > 1 ? ` · ${group.accountCount} 个账号已合并` : ""}
                 </span>
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {group.modelIds.map((id) => {
+              <div className="model-chip-list">
+                {(expanded || query.trim() ? group.modelIds : group.modelIds.slice(0, 8)).map((id) => {
                   const active = selectedModel === id
                   return (
                     <button
@@ -128,6 +135,11 @@ export function ModelIdsCard({ groups, selectedModel, onSelect }: Props) {
                     </button>
                   )
                 })}
+                {!expanded && !query.trim() && group.modelIds.length > 8 && (
+                  <button type="button" className="btn btn-sm model-more-chip" onClick={() => setExpanded(true)}>
+                    +{group.modelIds.length - 8} 个
+                  </button>
+                )}
               </div>
             </div>
           ))}
