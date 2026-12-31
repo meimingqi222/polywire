@@ -161,6 +161,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/stats/overview", s.guardAdmin(s.handleStatsOverview))
 	s.mux.HandleFunc("GET /api/v1/stats/timeseries", s.guardAdmin(s.handleStatsTimeseries))
 	s.mux.HandleFunc("GET /api/v1/stats/models", s.guardAdmin(s.handleStatsModels))
+	s.mux.HandleFunc("GET /api/v1/stats/speed", s.guardAdmin(s.handleStatsSpeed))
 	s.mux.HandleFunc("GET /api/v1/logs/requests", s.guardAdmin(s.handleRequestLogs))
 
 	// Request-log capture & retention settings
@@ -999,6 +1000,32 @@ func (s *Server) handleStatsModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"models": models})
+}
+
+func (s *Server) handleStatsSpeed(w http.ResponseWriter, r *http.Request) {
+	empty := store.SpeedStats{Buckets: []store.SpeedBucket{}, Groups: []store.SpeedGroupStats{}, SlowRequests: []store.SpeedRequestStats{}}
+	if s.cfg.Stats == nil {
+		writeJSON(w, http.StatusOK, empty)
+		return
+	}
+	bucketMs := int64(3600_000)
+	if raw := r.URL.Query().Get("bucketMs"); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			bucketMs = v
+		}
+	}
+	groupBy := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("groupBy")))
+	switch groupBy {
+	case "", "provider", "connection", "credential", "account", "model", "protocol":
+	default:
+		groupBy = "provider"
+	}
+	stats, err := s.cfg.Stats.SpeedAnalytics(r.Context(), parseSinceMs(r), bucketMs, groupBy)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "stats_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 func (s *Server) handleRequestLogs(w http.ResponseWriter, r *http.Request) {

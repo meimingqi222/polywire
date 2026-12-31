@@ -44,11 +44,13 @@ interface Props {
   defaultAgent?: string
   /** Model ID selected in the separate homepage model-ID card; used by WorkBuddy/CodeBuddy custom model writes. */
   selectedModel?: string
+  /** Number of configured model sources, used by the compact three-step guide. */
+  sourceCount?: number
   /** wizard: full step-3 panel. settings: grouped System Settings rows. compact: overview card. */
   variant?: "wizard" | "settings" | "compact"
 }
 
-export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, selectedModel = "", variant = "wizard" }: Props) {
+export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, selectedModel = "", sourceCount = 0, variant = "wizard" }: Props) {
   const [fetchedSnippets, setFetchedSnippets] = useState<AgentSnippet[]>([])
   const [activeAgent, setActiveAgent] = useState(defaultAgent || "claude")
   const [copiedEnv, setCopiedEnv] = useState(false)
@@ -172,10 +174,10 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
         ? `已接入 ${cur.configPath || ""}`
         : "复制后在终端运行，或直接一键写入配置"
     return (
-      <div className="panel panel-pad">
+      <div className="panel panel-pad overview-card">
         <div className="section-header" style={{ alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
           <h2 className="section-title" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
-            接入你的编码工具
+            接入编码工具
           </h2>
           <div className="segmented segmented-sm">
             {ordered.map((s) => (
@@ -193,7 +195,21 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
             ))}
           </div>
         </div>
-        <pre className="code-block" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+        <div className="connect-steps" aria-label="接入步骤">
+          <div className={`connect-step ${sourceCount > 0 ? "done" : "active"}`}>
+            <span className="connect-step-num">{sourceCount > 0 ? <Check size={10} /> : "1"}</span>
+            <span>添加来源</span>
+          </div>
+          <div className={`connect-step ${selectedModel ? "done" : sourceCount > 0 ? "active" : ""}`}>
+            <span className="connect-step-num">{selectedModel ? <Check size={10} /> : "2"}</span>
+            <span>选择模型</span>
+          </div>
+          <div className={`connect-step ${st.applied ? "done" : selectedModel || sourceCount > 0 ? "active" : ""}`}>
+            <span className="connect-step-num">{st.applied ? <Check size={10} /> : "3"}</span>
+            <span>一键接入</span>
+          </div>
+        </div>
+        <pre className="code-block connect-code-block">
           {cur.snippet}
         </pre>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 10, gap: 8 }}>

@@ -492,13 +492,6 @@ textarea:focus-visible,
   border-bottom: 0;
 }
 
-.data-table.recent-table th:nth-child(1) { width: 88px; }
-.data-table.recent-table th:nth-child(3) { width: 138px; }
-.data-table.recent-table th:nth-child(4) { width: 116px; }
-.data-table.recent-table th:nth-child(5) { width: 62px; }
-.data-table.recent-table th:nth-child(6) { width: 76px; }
-.data-table.recent-table th:nth-child(7) { width: 72px; }
-
 .split-grid {
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }

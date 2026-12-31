@@ -20,6 +20,7 @@ import type {
   ProviderConnection,
   QueueStats,
   RoutingGroup,
+  SpeedStats,
   StatsBucket,
   StatsOverview,
   SupervisedStatus,
@@ -74,6 +75,7 @@ export function App() {
   const [overview, setOverview] = useState<StatsOverview | null>(null)
   const [buckets, setBuckets] = useState<StatsBucket[]>([])
   const [models, setModels] = useState<ModelStats[]>([])
+  const [speedStats, setSpeedStats] = useState<SpeedStats | null>(null)
 
   const [refreshing, setRefreshing] = useState(false)
   const [authRequired, setAuthRequired] = useState(false)
@@ -118,7 +120,7 @@ export function App() {
     setRefreshing(true)
     try {
       const bucketMs = hours <= 1 ? 300_000 : hours <= 24 ? 3600_000 : 21600_000
-      const [m, pl, st, conns, grps, conc, ov, ts, mods] = await Promise.all([
+      const [m, pl, st, conns, grps, conc, ov, ts, mods, speed] = await Promise.all([
         api.getMeta(),
         api.listPlugins(),
         api.pluginsStatus(),
@@ -128,6 +130,7 @@ export function App() {
         api.statsOverview(hours),
         api.statsTimeseries(hours, bucketMs),
         api.statsModels(hours),
+        api.statsSpeed(hours, bucketMs, "connection"),
       ])
       setMeta(m)
       if (!modeInitialized) {
@@ -149,6 +152,7 @@ export function App() {
       setOverview(ov)
       setBuckets(ts.buckets || [])
       setModels(mods.models || [])
+      setSpeedStats(speed)
       setAuthRequired(false)
       setLoginErr("")
     } catch (err) {
@@ -361,6 +365,7 @@ export function App() {
                   overview={overview}
                   buckets={buckets}
                   models={models}
+                  speedStats={speedStats}
                   connections={connections}
                   plugins={plugins}
                   hours={hours}
