@@ -4,13 +4,13 @@ Unicode true
   !define VERSION "0.1.0"
 !endif
 !ifndef SRC
-  !define SRC "../dist/polywire-desktop-windows-amd64.exe"
+  !define SRC "..\dist\polywire-desktop-windows-amd64.exe"
 !endif
 !ifndef ICON
-  !define ICON "../cmd/polywire-desktop/icons/polywire.ico"
+  !define ICON "..\cmd\polywire-desktop\icons\polywire.ico"
 !endif
 !ifndef OUT
-  !define OUT "../dist/Polywire-Setup-${VERSION}-windows-amd64.exe"
+  !define OUT "..\dist\Polywire-Setup-${VERSION}-windows-amd64.exe"
 !endif
 
 !define APP_NAME "Polywire"
