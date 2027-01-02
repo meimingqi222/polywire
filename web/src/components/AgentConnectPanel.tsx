@@ -21,6 +21,7 @@ const AGENT_META: Record<string, { name: string; letter: string; bg: string; col
 }
 
 const APPLIABLE_AGENTS = new Set(["claude", "codex", "codebuddy", "workbuddy", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini"])
+const MULTI_MODEL_AGENTS = new Set(["codebuddy", "workbuddy", "pi", "goose", "crush", "kimi", "qwen", "continue"])
 const AGENT_ORDER = ["claude", "codex", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini", "codebuddy", "workbuddy", "openai"]
 
 function AgentPicker({ ordered, current, onChange }: { ordered: AgentSnippet[]; current: string; onChange: (agent: string) => void }) {
@@ -67,7 +68,85 @@ interface WriteState {
   backedUp: boolean
   path?: string
   modelId?: string
+  modelIds?: string[]
   error?: string
+}
+
+
+function uniqueStrings(items: string[]): string[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const v = item.trim()
+    if (!v || seen.has(v)) return false
+    seen.add(v)
+    return true
+  })
+}
+
+function WriteModelsPicker({
+  models,
+  defaultModel,
+  extraModels,
+  onChange,
+}: {
+  models: string[]
+  defaultModel: string
+  extraModels: string[]
+  onChange: (models: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const selected = new Set(uniqueStrings([defaultModel, ...extraModels]))
+  const count = selected.size
+  if (models.length <= 1) return null
+
+  const toggle = (id: string) => {
+    if (id === defaultModel) return
+    onChange(selected.has(id) ? extraModels.filter((m) => m !== id) : uniqueStrings([...extraModels, id]))
+  }
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span className="section-note" style={{ margin: 0, lineHeight: 1.4, minWidth: 0 }}>
+          {defaultModel ? (
+            <>默认写入 <span className="mono" style={{ wordBreak: "break-all" }}>{defaultModel}</span>{extraModels.length > 0 ? `，另选 ${extraModels.length} 个` : ""}</>
+          ) : (
+            "未选默认模型时，第一个勾选模型会作为默认模型"
+          )}
+        </span>
+        <button type="button" className="link-btn" style={{ flexShrink: 0 }} onClick={() => setOpen((v) => !v)}>
+          {open ? "收起模型" : `选择模型（${count}）`}
+        </button>
+      </div>
+      {open && (
+        <div style={{ marginTop: 7, padding: 8, border: "1px solid var(--border-subtle, #e5e5e5)", borderRadius: 8 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 6 }}>
+            <button type="button" className="link-btn" onClick={() => onChange(models.filter((id) => id !== defaultModel))}>全选</button>
+            <button type="button" className="link-btn" onClick={() => onChange([])}>清空额外</button>
+          </div>
+          <div className="model-chip-list" style={{ maxHeight: 112, overflowY: "auto" }}>
+            {models.map((id) => {
+              const active = selected.has(id)
+              const isDefault = id === defaultModel
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`btn btn-sm ${active ? "btn-primary" : ""}`}
+                  title={isDefault ? "默认模型，始终写入" : active ? "点击取消写入" : "点击一起写入"}
+                  onClick={() => toggle(id)}
+                >
+                  {active && <Check size={11} />}
+                  <span className="mono">{id}</span>
+                  {isDefault ? "默认" : ""}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 interface Props {
@@ -88,6 +167,8 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   const [copiedSnippet, setCopiedSnippet] = useState(false)
   const [applying, setApplying] = useState(false)
   const [writeStates, setWriteStates] = useState<Record<string, WriteState>>({})
+  const [availableModels, setAvailableModels] = useState<string[]>([])
+  const [extraModels, setExtraModels] = useState<string[]>([])
 
   const [authMeta, setAuthMeta] = useState<{ apiKey?: string; authRequired?: boolean; isLoopbackOnly?: boolean } | null>(null)
   const [keyCopied, setKeyCopied] = useState(false)
@@ -99,11 +180,16 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   }, [defaultAgent])
 
   useEffect(() => {
+    setExtraModels((prev) => prev.filter((id) => id !== selectedModel))
+  }, [selectedModel])
+
+  useEffect(() => {
     api
       .agentSnippets()
       .then((res) => {
         if (!snippetsProp) setFetchedSnippets(res.snippets || [])
         setAuthMeta({ apiKey: res.apiKey, authRequired: res.authRequired, isLoopbackOnly: res.isLoopbackOnly })
+        setAvailableModels(res.models || [])
       })
       .catch(() => {})
   }, [snippetsProp])
@@ -117,6 +203,13 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   }, [snippets])
 
   const current = ordered.find((s) => s.agent === activeAgent) ?? ordered[0] ?? null
+  const selectableModels = useMemo(() => {
+    const base = uniqueStrings(availableModels)
+    if (selectedModel && !base.includes(selectedModel)) return [selectedModel, ...base]
+    return base
+  }, [availableModels, selectedModel])
+  const effectiveModel = selectedModel || selectableModels[0] || ""
+  const writeModels = useMemo(() => uniqueStrings([effectiveModel, ...extraModels]), [effectiveModel, extraModels])
 
   if (ordered.length === 0) {
     return <p className="section-note">正在读取 Agent 接入配置…</p>
@@ -135,10 +228,10 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   const apply = async (agent: string) => {
     setApplying(true)
     try {
-      const res = await api.applyAgent(agent, selectedModel || undefined)
+      const res = await api.applyAgent(agent, effectiveModel || undefined, writeModels)
       setWriteStates((prev) => ({
         ...prev,
-        [agent]: { applied: res.applied, backedUp: !!res.backedUp, path: res.path, modelId: res.modelId },
+        [agent]: { applied: res.applied, backedUp: !!res.backedUp, path: res.path, modelId: res.modelId, modelIds: res.modelIds },
       }))
     } catch (err) {
       setWriteStates((prev) => ({
@@ -202,7 +295,9 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
     const canWrite = APPLIABLE_AGENTS.has(cur.agent)
     const statusText = st.applied
       ? st.modelId
-        ? `已写入 · ${st.modelId}`
+        ? st.modelIds && st.modelIds.length > 1
+          ? `已写入 ${st.modelIds.length} 个模型 · 默认 ${st.modelId}`
+          : `已写入 · ${st.modelId}`
         : `已写入 ${st.path || cur.configPath || ""}${st.backedUp ? "（原文件已备份）" : ""}`
       : cur.applied
         ? `已接入 ${cur.configPath || ""}`
@@ -236,8 +331,11 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
             <span>一键接入</span>
           </div>
         </div>
+        {MULTI_MODEL_AGENTS.has(cur.agent) && (
+          <WriteModelsPicker models={selectableModels} defaultModel={effectiveModel} extraModels={extraModels} onChange={setExtraModels} />
+        )}
         <pre className="code-block connect-code-block">
-          {withSelectedModel(cur.snippet, selectedModel)}
+          {withSelectedModel(cur.snippet, effectiveModel)}
         </pre>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 10, gap: 8 }}>
           <span
@@ -255,10 +353,10 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             {canWrite && (
               <button type="button" className="btn btn-sm" onClick={() => apply(cur.agent)} disabled={applying}>
-                {applying ? "写入中…" : st.applied ? "重新写入" : "一键写入配置"}
+                {applying ? "写入中…" : st.applied ? "重新写入" : writeModels.length > 1 ? "一键写入所选模型" : "一键写入配置"}
               </button>
             )}
-            <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(cur.snippet, selectedModel), setCopiedSnippet)}>
+            <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(cur.snippet, effectiveModel), setCopiedSnippet)}>
               {copiedSnippet ? <Check size={12} /> : <Copy size={12} />}
               {copiedSnippet ? "已复制" : "复制命令"}
             </button>
@@ -293,13 +391,13 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
                 {st.applied && (
                   <span className="agent-status ok">
                     <CheckCircle2 size={13} />
-                    {st.modelId ? `已接入 · ${st.modelId}` : st.backedUp ? "已写入 · 原文件已备份" : "已接入"}
+                    {st.modelId ? (st.modelIds && st.modelIds.length > 1 ? `已接入 ${st.modelIds.length} 个模型` : `已接入 · ${st.modelId}`) : st.backedUp ? "已写入 · 原文件已备份" : "已接入"}
                   </span>
                 )}
                 {st.error && <span className="agent-status err">{st.error}</span>}
                 {canWrite ? (
                   <button type="button" className="btn btn-sm" disabled={applying} onClick={() => apply(s.agent)}>
-                    {applying ? "写入中…" : st.applied ? "重新写入" : "写入配置"}
+                    {applying ? "写入中…" : st.applied ? "重新写入" : writeModels.length > 1 ? "写入所选模型" : "写入配置"}
                   </button>
                 ) : (
                   <button
@@ -348,7 +446,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           {st.applied ? (
             <span className="agent-status ok">
               <CheckCircle2 size={13} />
-              {st.modelId ? `已写入 · ${st.modelId}` : st.backedUp ? "已写入 · 原文件已备份" : "已写入"}
+              {st.modelId ? (st.modelIds && st.modelIds.length > 1 ? `已写入 ${st.modelIds.length} 个模型` : `已写入 · ${st.modelId}`) : st.backedUp ? "已写入 · 原文件已备份" : "已写入"}
             </span>
           ) : (
             <span className="agent-status muted">未写入</span>
@@ -369,15 +467,19 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
         </div>
       </div>
 
+      {MULTI_MODEL_AGENTS.has(current.agent) && (
+        <WriteModelsPicker models={selectableModels} defaultModel={effectiveModel} extraModels={extraModels} onChange={setExtraModels} />
+      )}
+
       <div className="agent-card-actions">
-        <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(current.snippet, selectedModel), setCopiedSnippet)}>
+        <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(current.snippet, effectiveModel), setCopiedSnippet)}>
           {copiedSnippet ? <Check size={12} /> : <Copy size={12} />}
           {copiedSnippet ? "已复制命令" : "复制命令"}
         </button>
         {canWrite && (
           <button type="button" className="btn btn-sm" disabled={applying} onClick={() => apply(current.agent)}>
             <RefreshCw size={12} />
-            {applying ? "写入中…" : st.applied ? "重新写入" : "写入配置"}
+            {applying ? "写入中…" : st.applied ? "重新写入" : writeModels.length > 1 ? "写入所选模型" : "写入配置"}
           </button>
         )}
       </div>

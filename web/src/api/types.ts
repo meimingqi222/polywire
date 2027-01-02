@@ -393,6 +393,7 @@ export interface ApplyAgentResponse {
   /** For CodeBuddy/WorkBuddy: the models.json file that received the custom model entry. */
   modelsPath?: string
   modelId?: string
+  modelIds?: string[]
 }
 
 export interface QuotaWindowInfo {

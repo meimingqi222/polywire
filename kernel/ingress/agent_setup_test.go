@@ -65,9 +65,13 @@ func TestAgentSetupLosslessAndAllAgents(t *testing.T) {
 	}
 	var snips struct {
 		Snippets []agentSnippet `json:"snippets"`
+		Models   []string       `json:"models"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &snips); err != nil {
 		t.Fatal(err)
+	}
+	if len(snips.Models) == 0 || snips.Models[0] != "test-model" {
+		t.Fatalf("snippets missing available models: %+v", snips.Models)
 	}
 	got := map[string]bool{}
 	for _, s := range snips.Snippets {
@@ -189,7 +193,7 @@ func TestAgentSetupLosslessAndAllAgents(t *testing.T) {
 	}
 
 	// Explicit model selection from the homepage must be written instead of the auto-picked one.
-	selectReq := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"workbuddy","model":"chosen-model"}`))
+	selectReq := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"workbuddy","model":"chosen-model","models":["chosen-model","second-model"]}`))
 	selectRes := httptest.NewRecorder()
 	srv.ServeHTTP(selectRes, selectReq)
 	if selectRes.Code != http.StatusOK {
@@ -210,6 +214,15 @@ func TestAgentSetupLosslessAndAllAgents(t *testing.T) {
 	}
 	if !foundChosen {
 		t.Fatalf("WorkBuddy models.json did not use chosen model id: %s", string(wbModelsAfter2))
+	}
+	foundSecond := false
+	for _, m := range wbRoot2.Models {
+		if m["id"] == "second-model" && m["url"] == "http://127.0.0.1:4141/v1" && m["vendor"] == "Polywire" {
+			foundSecond = true
+		}
+	}
+	if !foundSecond {
+		t.Fatalf("WorkBuddy models.json did not write additional selected model: %s", string(wbModelsAfter2))
 	}
 }
 
@@ -257,11 +270,21 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	srv := NewServer(eng, ServerConfig{Mode: "desktop"})
 
 	for _, agent := range []string{"opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini"} {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"`+agent+`","model":"test-model"}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"`+agent+`","model":"test-model","models":["test-model","second-model"]}`))
 		res := httptest.NewRecorder()
 		srv.ServeHTTP(res, req)
 		if res.Code != http.StatusOK {
 			t.Fatalf("apply %s: %d %s", agent, res.Code, res.Body.String())
+		}
+		var applied struct {
+			ModelID  string   `json:"modelId"`
+			ModelIDs []string `json:"modelIds"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &applied); err != nil {
+			t.Fatal(err)
+		}
+		if applied.ModelID != "test-model" || len(applied.ModelIDs) != 2 {
+			t.Fatalf("apply %s returned wrong models: %+v", agent, applied)
 		}
 	}
 
@@ -275,7 +298,7 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	}
 
 	opencode := read(opencodePath)
-	for _, want := range []string{`"theme": "dark"`, `"providers"`, `"polywire"`, `"baseURL": "http://127.0.0.1:4141/v1"`, `"model": "polywire/test-model"`} {
+	for _, want := range []string{`"theme": "dark"`, `"providers"`, `"polywire"`, `"baseURL": "http://127.0.0.1:4141/v1"`, `"model": "polywire/test-model"`, `"second-model"`} {
 		if !strings.Contains(opencode, want) {
 			t.Fatalf("opencode missing %q: %s", want, opencode)
 		}
@@ -285,10 +308,15 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	}
 
 	pi := read(piPath)
-	for _, want := range []string{"other.example", `"polywire"`, `"api": "openai-completions"`, `"test-model"`} {
+	for _, want := range []string{"other.example", `"polywire"`, `"api": "openai-completions"`, `"test-model"`, `"second-model"`} {
 		if !strings.Contains(pi, want) {
 			t.Fatalf("pi missing %q: %s", want, pi)
 		}
+	}
+
+	piSettings := read(filepath.Join(home, ".pi", "agent", "settings.json"))
+	if !strings.Contains(piSettings, `"defaultProvider": "polywire"`) || !strings.Contains(piSettings, `"defaultModel": "test-model"`) {
+		t.Fatalf("pi settings missing default model: %s", piSettings)
 	}
 
 	aider := read(aiderPath)
@@ -299,7 +327,7 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	}
 
 	gooseProvider := read(filepath.Join(xdg, "goose", "custom_providers", "custom_polywire.json"))
-	for _, want := range []string{"custom_polywire", "http://127.0.0.1:4141/v1/chat/completions", "test-model"} {
+	for _, want := range []string{"custom_polywire", "http://127.0.0.1:4141/v1/chat/completions", "test-model", "second-model"} {
 		if !strings.Contains(gooseProvider, want) {
 			t.Fatalf("goose provider missing %q: %s", want, gooseProvider)
 		}
@@ -314,28 +342,28 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	}
 
 	crush := read(crushPath)
-	for _, want := range []string{"# user config", "option theme dark", "# >>> polywire >>>", "provider add polywire", "model large 'polywire/test-model'"} {
+	for _, want := range []string{"# user config", "option theme dark", "# >>> polywire >>>", "provider add polywire", "model large 'polywire/test-model'", "model add 'polywire/second-model'"} {
 		if !strings.Contains(crush, want) {
 			t.Fatalf("crush missing %q: %s", want, crush)
 		}
 	}
 
 	kimi := read(kimiPath)
-	for _, want := range []string{"# kimi", "[other]", `default_model = "polywire"`, "[providers.polywire]", `base_url = "http://127.0.0.1:4141/v1"`, "[models.polywire]", `model = "test-model"`, "max_context_size = 128000", `capabilities = ["tool_use"]`} {
+	for _, want := range []string{"# kimi", "[other]", `default_model = "polywire/test-model"`, "[providers.polywire]", `base_url = "http://127.0.0.1:4141/v1"`, `[models."polywire/test-model"]`, `model = "test-model"`, `[models."polywire/second-model"]`, "max_context_size = 128000", `capabilities = ["tool_use"]`} {
 		if !strings.Contains(kimi, want) {
 			t.Fatalf("kimi missing %q: %s", want, kimi)
 		}
 	}
 
 	qwen := read(qwenPath)
-	for _, want := range []string{`"theme": "dark"`, `"modelProviders"`, `"baseUrl": "http://127.0.0.1:4141/v1"`, `"POLYWIRE_API_KEY"`, `"selectedType": "openai"`} {
+	for _, want := range []string{`"theme": "dark"`, `"modelProviders"`, `"baseUrl": "http://127.0.0.1:4141/v1"`, `"POLYWIRE_API_KEY"`, `"selectedType": "openai"`, `"second-model"`} {
 		if !strings.Contains(qwen, want) {
 			t.Fatalf("qwen missing %q: %s", want, qwen)
 		}
 	}
 
 	cont := read(continuePath)
-	for _, want := range []string{"name: My Config", "provider: ollama", "name: Polywire", "provider: openai", "apiBase: http://127.0.0.1:4141/v1", "model: test-model", "useResponsesApi: false"} {
+	for _, want := range []string{"name: My Config", "provider: ollama", "name: 'Polywire: test-model'", "provider: openai", "apiBase: http://127.0.0.1:4141/v1", "model: test-model", "useResponsesApi: false", "second-model"} {
 		if !strings.Contains(cont, want) {
 			t.Fatalf("continue missing %q: %s", want, cont)
 		}
@@ -363,6 +391,9 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	crushAgain := read(crushPath)
 	if strings.Count(crushAgain, "# >>> polywire >>>") != 1 {
 		t.Fatalf("crush managed block duplicated: %s", crushAgain)
+	}
+	if !strings.Contains(crushAgain, "model add 'polywire/second-model'") {
+		t.Fatalf("crush rewrite dropped previously written additive model: %s", crushAgain)
 	}
 }
 

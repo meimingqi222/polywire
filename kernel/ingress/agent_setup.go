@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -150,44 +151,50 @@ func existingCustomModelURLs(path string) map[string]string {
 	return out
 }
 
-// upsertCustomModelJSON adds or updates one Polywire-backed custom model in
+// upsertCustomModelsJSON adds or updates Polywire-backed custom models in
 // WorkBuddy/CodeBuddy models.json, preserving every other entry and field.
-func upsertCustomModelJSON(path, base, key, modelID string) (agentcfg.Result, error) {
+func upsertCustomModelsJSON(path, base, key string, modelIDs []string) (agentcfg.Result, error) {
 	raw, _ := os.ReadFile(path)
 	_, rootObj, list, err := parseModelsJSON(raw)
 	if err != nil {
 		return agentcfg.Result{}, fmt.Errorf("配置文件 %s 不是有效 JSON，已保留原文件：%w", path, err)
 	}
-	entry := map[string]any{
-		"id":                modelID,
-		"name":              modelID,
-		"vendor":            "Polywire",
-		"url":               strings.TrimRight(base, "/") + "/v1",
-		"apiKey":            key,
-		"supportsToolCall":  true,
-		"supportsImages":    true,
-		"supportsReasoning": true,
-		"useCustomProtocol": false,
+	remaining := map[string]map[string]any{}
+	for _, modelID := range modelIDs {
+		remaining[modelID] = map[string]any{
+			"id":                modelID,
+			"name":              modelID,
+			"vendor":            "Polywire",
+			"url":               strings.TrimRight(base, "/") + "/v1",
+			"apiKey":            key,
+			"supportsToolCall":  true,
+			"supportsImages":    true,
+			"supportsReasoning": true,
+			"useCustomProtocol": false,
+		}
 	}
-	replaced := false
 	for i, item := range list {
 		m, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
-		if id, _ := m["id"].(string); id == modelID {
-			// Keep user fields such as maxInputTokens / reasoning while updating
-			// the endpoint and credential to Polywire.
-			for k, v := range entry {
-				m[k] = v
-			}
-			list[i] = m
-			replaced = true
-			break
+		id, _ := m["id"].(string)
+		entry, wanted := remaining[id]
+		if !wanted {
+			continue
 		}
+		// Keep user fields such as maxInputTokens / reasoning while updating
+		// the endpoint and credential to Polywire.
+		for k, v := range entry {
+			m[k] = v
+		}
+		list[i] = m
+		delete(remaining, id)
 	}
-	if !replaced {
-		list = append(list, entry)
+	for _, modelID := range modelIDs {
+		if entry, missing := remaining[modelID]; missing {
+			list = append(list, entry)
+		}
 	}
 	if rootObj == nil {
 		rootObj = map[string]any{}
@@ -482,6 +489,49 @@ func (s *Server) requestedAgentModel(raw string) string {
 	return "polywire"
 }
 
+func (s *Server) requestedAgentModels(rawModel string, rawModels []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	for _, id := range rawModels {
+		add(id)
+	}
+	if model := strings.TrimSpace(rawModel); model != "" {
+		if seen[model] {
+			without := out[:0]
+			for _, id := range out {
+				if id != model {
+					without = append(without, id)
+				}
+			}
+			out = without
+		}
+		out = append([]string{model}, out...)
+	}
+	if len(out) == 0 {
+		out = append(out, s.requestedAgentModel(rawModel))
+	}
+	return out
+}
+
+func mergeAgentConfigResults(main agentcfg.Result, others ...agentcfg.Result) agentcfg.Result {
+	for _, res := range others {
+		main.BackedUp = main.BackedUp || res.BackedUp
+		main.Changed = main.Changed || res.Changed
+		if main.BackupPath == "" {
+			main.BackupPath = res.BackupPath
+		}
+	}
+	return main
+}
+
 func opencodeApplied(path, base string) bool {
 	obj, err := readJSONCObject(path)
 	if err != nil {
@@ -667,7 +717,7 @@ func writeYAMLObject(path string, obj map[string]any) (agentcfg.Result, error) {
 	return agentcfg.WriteAtomic(path, out)
 }
 
-func applyOpenCodeConfig(path, base, key, model string) (agentcfg.Result, error) {
+func applyOpenCodeConfig(path, base, key string, models []string) (agentcfg.Result, error) {
 	obj, err := readJSONCObject(path)
 	if err != nil {
 		return agentcfg.Result{}, err
@@ -680,17 +730,19 @@ func applyOpenCodeConfig(path, base, key, model string) (agentcfg.Result, error)
 	settings["baseURL"] = strings.TrimRight(base, "/") + "/v1"
 	settings["apiKey"] = key
 	pw["discovery"] = map[string]any{"format": "openai"}
-	if model != "" {
-		models := ensureJSONObject(pw, "models")
-		if _, exists := models[model]; !exists {
-			models[model] = map[string]any{"name": model}
+	if len(models) > 0 {
+		modelEntries := ensureJSONObject(pw, "models")
+		for _, model := range models {
+			if _, exists := modelEntries[model]; !exists {
+				modelEntries[model] = map[string]any{"name": model}
+			}
 		}
-		obj["model"] = "polywire/" + model
+		obj["model"] = "polywire/" + models[0]
 	}
 	return writeJSONObject(path, obj)
 }
 
-func applyPiConfig(path, base, key, model string) (agentcfg.Result, error) {
+func applyPiConfig(path, base, key string, models []string) (agentcfg.Result, error) {
 	obj, err := readJSONObject(path)
 	if err != nil {
 		return agentcfg.Result{}, err
@@ -702,11 +754,24 @@ func applyPiConfig(path, base, key, model string) (agentcfg.Result, error) {
 	pw["api"] = "openai-completions"
 	pw["apiKey"] = key
 	pw["authHeader"] = true
-	if model != "" {
+	for _, model := range models {
 		list, _ := pw["models"].([]any)
 		pw["models"] = upsertObjectInList(list, "id", model, map[string]any{"id": model})
 	}
-	return writeJSONObject(path, obj)
+	res, err := writeJSONObject(path, obj)
+	if err != nil || len(models) == 0 {
+		return res, err
+	}
+
+	settingsPath := filepath.Join(filepath.Dir(path), "settings.json")
+	settings, err := readJSONObject(settingsPath)
+	if err != nil {
+		return res, err
+	}
+	settings["defaultProvider"] = "polywire"
+	settings["defaultModel"] = models[0]
+	settingsRes, err := writeJSONObject(settingsPath, settings)
+	return mergeAgentConfigResults(res, settingsRes), err
 }
 
 func shellQuoteValue(v string) string {
@@ -738,39 +803,100 @@ func upsertManagedBlock(raw []byte, start, end, body string) []byte {
 	return []byte(text + sep + "\n" + block)
 }
 
-func applyCrushConfig(path, base, key, model string) (agentcfg.Result, error) {
-	modelRef := "polywire/" + model
-	body := strings.Join([]string{
+func appendMissingModels(models, existing []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(models)+len(existing))
+	for _, id := range models {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range existing {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+var crushManagedModelRE = regexp.MustCompile(`(?m)^\s*model\s+add\s+'polywire/([^']+)'`)
+
+func existingCrushModels(path string) []string {
+	raw := string(mustReadFile(path))
+	start := strings.Index(raw, "# >>> polywire >>>")
+	end := strings.Index(raw, "# <<< polywire <<<")
+	if start < 0 || end < start {
+		return nil
+	}
+	var out []string
+	for _, match := range crushManagedModelRE.FindAllStringSubmatch(raw[start:end], -1) {
+		out = append(out, match[1])
+	}
+	return out
+}
+
+func existingGooseModels(path string) []string {
+	obj, err := readJSONObject(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	if list, ok := obj["models"].([]any); ok {
+		for _, item := range list {
+			if m, ok := item.(map[string]any); ok {
+				out = append(out, jsonString(m["name"]))
+			}
+		}
+	}
+	return out
+}
+
+func applyCrushConfig(path, base, key string, models []string) (agentcfg.Result, error) {
+	models = appendMissingModels(models, existingCrushModels(path))
+	lines := []string{
 		"provider add polywire --type completions --base-url " + shellQuoteValue(strings.TrimRight(base, "/")+"/v1") + " --api-key " + shellQuoteValue(key),
-		"model add " + shellQuoteValue(modelRef) + " --name " + shellQuoteValue(model) + " --context-window 128000 --default-max-tokens 8192",
-		"model large " + shellQuoteValue(modelRef),
-	}, "\n")
-	out := upsertManagedBlock(mustReadFile(path), "# >>> polywire >>>", "# <<< polywire <<<", body)
+	}
+	for _, model := range models {
+		modelRef := "polywire/" + model
+		lines = append(lines,
+			"model add "+shellQuoteValue(modelRef)+" --name "+shellQuoteValue(model)+" --context-window 128000 --default-max-tokens 8192",
+		)
+	}
+	if len(models) > 0 {
+		lines = append(lines, "model large "+shellQuoteValue("polywire/"+models[0]))
+	}
+	out := upsertManagedBlock(mustReadFile(path), "# >>> polywire >>>", "# <<< polywire <<<", strings.Join(lines, "\n"))
 	return agentcfg.WriteAtomic(path, out)
 }
 
-func applyQwenConfig(path, base, key, model string) (agentcfg.Result, error) {
+func applyQwenConfig(path, base, key string, models []string) (agentcfg.Result, error) {
 	obj, err := readJSONObject(path)
 	if err != nil {
 		return agentcfg.Result{}, err
 	}
 	providers := ensureJSONObject(obj, "modelProviders")
-	list, _ := providers["openai"].([]any)
-	entry := map[string]any{
-		"id": model, "name": model, "baseUrl": strings.TrimRight(base, "/") + "/v1", "envKey": "POLYWIRE_API_KEY",
+	for _, model := range models {
+		list, _ := providers["openai"].([]any)
+		entry := map[string]any{
+			"id": model, "name": model, "baseUrl": strings.TrimRight(base, "/") + "/v1", "envKey": "POLYWIRE_API_KEY",
+		}
+		providers["openai"] = upsertObjectInList(list, "id", model, entry)
 	}
-	providers["openai"] = upsertObjectInList(list, "id", model, entry)
 	env := ensureJSONObject(obj, "env")
 	env["POLYWIRE_API_KEY"] = key
 	security := ensureJSONObject(obj, "security")
 	auth := ensureJSONObject(security, "auth")
 	auth["selectedType"] = "openai"
-	modelCfg := ensureJSONObject(obj, "model")
-	modelCfg["name"] = model
+	if len(models) > 0 {
+		modelCfg := ensureJSONObject(obj, "model")
+		modelCfg["name"] = models[0]
+	}
 	return writeJSONObject(path, obj)
 }
 
-func applyKimiConfig(path, base, key, model string) (agentcfg.Result, error) {
+func applyKimiConfig(path, base, key string, models []string) (agentcfg.Result, error) {
 	raw := mustReadFile(path)
 	var err error
 	out := raw
@@ -782,23 +908,32 @@ func applyKimiConfig(path, base, key, model string) (agentcfg.Result, error) {
 			return agentcfg.Result{}, err
 		}
 	}
-	out, _, err = agentcfg.UpsertTOMLSection(out, "", "default_model", "polywire")
+	if len(models) == 0 {
+		return agentcfg.WriteAtomic(path, out)
+	}
+	defaultAlias := "polywire/" + models[0]
+	out, _, err = agentcfg.UpsertTOMLSection(out, "", "default_model", defaultAlias)
 	if err != nil {
 		return agentcfg.Result{}, err
 	}
-	for k, v := range map[string]string{"provider": "polywire", "model": model} {
-		out, _, err = agentcfg.UpsertTOMLSection(out, "models.polywire", k, v)
-		if err != nil {
-			return agentcfg.Result{}, err
+	for _, model := range models {
+		alias := "polywire/" + model
+		encAlias, _ := json.Marshal(alias)
+		modelSection := "models." + string(encAlias)
+		for k, v := range map[string]string{"provider": "polywire", "model": model} {
+			out, _, err = agentcfg.UpsertTOMLSection(out, modelSection, k, v)
+			if err != nil {
+				return agentcfg.Result{}, err
+			}
 		}
-	}
-	for _, item := range [][2]string{
-		{"max_context_size", "128000"},
-		{"capabilities", `["tool_use"]`},
-	} {
-		out, _, err = agentcfg.UpsertTOMLSectionLiteral(out, "models.polywire", item[0], item[1])
-		if err != nil {
-			return agentcfg.Result{}, err
+		for _, item := range [][2]string{
+			{"max_context_size", "128000"},
+			{"capabilities", `["tool_use"]`},
+		} {
+			out, _, err = agentcfg.UpsertTOMLSectionLiteral(out, modelSection, item[0], item[1])
+			if err != nil {
+				return agentcfg.Result{}, err
+			}
 		}
 	}
 	return agentcfg.WriteAtomic(path, out)
@@ -814,7 +949,7 @@ func applyAiderConfig(path, base, key, model string) (agentcfg.Result, error) {
 	return agentcfg.WriteAtomic(path, out)
 }
 
-func applyContinueConfig(path, base, key, model string) (agentcfg.Result, error) {
+func applyContinueConfig(path, base, key string, models []string) (agentcfg.Result, error) {
 	obj, err := readYAMLObject(path)
 	if err != nil {
 		return agentcfg.Result{}, err
@@ -828,13 +963,16 @@ func applyContinueConfig(path, base, key, model string) (agentcfg.Result, error)
 	if _, ok := obj["schema"]; !ok {
 		obj["schema"] = "v1"
 	}
-	list, _ := obj["models"].([]any)
-	entry := map[string]any{
-		"name": "Polywire", "provider": "openai", "model": model,
-		"apiBase": strings.TrimRight(base, "/") + "/v1", "apiKey": key,
-		"useResponsesApi": false,
+	for _, model := range models {
+		list, _ := obj["models"].([]any)
+		name := "Polywire: " + model
+		entry := map[string]any{
+			"name": name, "provider": "openai", "model": model,
+			"apiBase": strings.TrimRight(base, "/") + "/v1", "apiKey": key,
+			"useResponsesApi": false,
+		}
+		obj["models"] = upsertObjectInList(list, "name", name, entry)
 	}
-	obj["models"] = upsertObjectInList(list, "name", "Polywire", entry)
 	return writeYAMLObject(path, obj)
 }
 
@@ -867,13 +1005,18 @@ func applyGeminiConfig(path, base, key, model string) (agentcfg.Result, error) {
 	return res, err
 }
 
-func applyGooseConfig(configDir, base, key, model string) (agentcfg.Result, string, error) {
+func applyGooseConfig(configDir, base, key string, models []string) (agentcfg.Result, string, error) {
 	providerPath := filepath.Join(configDir, "custom_providers", "custom_polywire.json")
+	models = appendMissingModels(models, existingGooseModels(providerPath))
+	modelEntries := make([]any, 0, len(models))
+	for _, model := range models {
+		modelEntries = append(modelEntries, map[string]any{"name": model, "context_limit": 128000})
+	}
 	provider := map[string]any{
 		"name": "custom_polywire", "engine": "openai", "display_name": "Polywire",
 		"description": "Polywire local gateway", "api_key_env": "CUSTOM_POLYWIRE_API_KEY",
 		"base_url":           strings.TrimRight(base, "/") + "/v1/chat/completions",
-		"models":             []any{map[string]any{"name": model, "context_limit": 128000}},
+		"models":             modelEntries,
 		"supports_streaming": true, "requires_auth": true,
 	}
 	providerOut, err := json.MarshalIndent(provider, "", "  ")
@@ -894,18 +1037,15 @@ func applyGooseConfig(configDir, base, key, model string) (agentcfg.Result, stri
 	}
 
 	configPath := filepath.Join(configDir, "config.yaml")
+	defaultModel := ""
+	if len(models) > 0 {
+		defaultModel = models[0]
+	}
 	configOut := upsertYAMLKeys(mustReadFile(configPath), []string{"GOOSE_PROVIDER", "GOOSE_MODEL"}, map[string]string{
-		"GOOSE_PROVIDER": "custom_polywire", "GOOSE_MODEL": model,
+		"GOOSE_PROVIDER": "custom_polywire", "GOOSE_MODEL": defaultModel,
 	})
 	cfgRes, err := agentcfg.WriteAtomic(configPath, configOut)
-	res.BackedUp = res.BackedUp || secretsRes.BackedUp || cfgRes.BackedUp
-	res.Changed = res.Changed || secretsRes.Changed || cfgRes.Changed
-	if res.BackupPath == "" {
-		res.BackupPath = secretsRes.BackupPath
-	}
-	if res.BackupPath == "" {
-		res.BackupPath = cfgRes.BackupPath
-	}
+	res = mergeAgentConfigResults(res, secretsRes, cfgRes)
 	return res, providerPath, err
 }
 
@@ -1140,7 +1280,7 @@ func (s *Server) handleAgentSnippets(w http.ResponseWriter, r *http.Request) {
 	key := s.currentAgentAPIKey(r)
 	base := s.gatewayBaseURL(r, false)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"snippets": buildAgentSnippets(base, key), "apiKey": key,
+		"snippets": buildAgentSnippets(base, key), "apiKey": key, "models": s.agentModelCandidates(),
 		"authRequired": s.security.HasAnyInferenceKey(), "gatewayOrigin": base,
 		"isLoopbackOnly": strings.HasPrefix(base, "http://127.") || strings.HasPrefix(base, "http://localhost") || strings.HasPrefix(base, "https://127.") || strings.HasPrefix(base, "https://localhost"),
 	})
@@ -1201,8 +1341,9 @@ func (s *Server) applyCodexConfig(path, base string) (agentcfg.Result, error) {
 
 func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Agent string `json:"agent"`
-		Model string `json:"model"`
+		Agent  string   `json:"agent"`
+		Model  string   `json:"model"`
+		Models []string `json:"models"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -1216,7 +1357,10 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 	var path string
 	var res agentcfg.Result
 	var err error
-	var modelsPath, modelID string
+	var modelsPath string
+	modelIDs := s.requestedAgentModels(req.Model, req.Models)
+	explicitModelSelection := strings.TrimSpace(req.Model) != "" || len(req.Models) > 0
+	modelID := modelIDs[0]
 	var modelsRes agentcfg.Result
 	switch req.Agent {
 	case "claude":
@@ -1228,20 +1372,20 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 	case "codebuddy":
 		path = agentConfigPath(".codebuddy", "settings.json")
 		modelsPath = agentConfigPath(".codebuddy", "models.json")
-		modelID = strings.TrimSpace(req.Model)
-		if modelID == "" {
-			modelID = s.pickAgentModelID(modelsPath, base)
+		if !explicitModelSelection {
+			modelIDs[0] = s.pickAgentModelID(modelsPath, base)
+			modelID = modelIDs[0]
 		}
 		res, err = s.applyJSONEnvConfig(path, base, key, nil, buddyEnvVars(base, key), nil)
 		if err == nil {
-			modelsRes, err = upsertCustomModelJSON(modelsPath, base, key, modelID)
+			modelsRes, err = upsertCustomModelsJSON(modelsPath, base, key, modelIDs)
 		}
 	case "workbuddy":
 		path = agentConfigPath(".workbuddy", "settings.json")
 		modelsPath = agentConfigPath(".workbuddy", "models.json")
-		modelID = strings.TrimSpace(req.Model)
-		if modelID == "" {
-			modelID = s.pickAgentModelID(modelsPath, base)
+		if !explicitModelSelection {
+			modelIDs[0] = s.pickAgentModelID(modelsPath, base)
+			modelID = modelIDs[0]
 		}
 		// Older Polywire builds wrote ANTHROPIC_*/OPENAI_* keys here, which the
 		// WorkBuddy CLI never reads. Remove only values that match our gateway so
@@ -1260,41 +1404,32 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		res, err = s.applyJSONEnvConfig(path, base, key, nil, buddyEnvVars(base, key), cleanup)
 		if err == nil {
-			modelsRes, err = upsertCustomModelJSON(modelsPath, base, key, modelID)
+			modelsRes, err = upsertCustomModelsJSON(modelsPath, base, key, modelIDs)
 		}
 	case "opencode":
-		modelID = s.requestedAgentModel(req.Model)
 		path = opencodeConfigPath()
-		res, err = applyOpenCodeConfig(path, base, key, modelID)
+		res, err = applyOpenCodeConfig(path, base, key, modelIDs)
 	case "pi":
-		modelID = s.requestedAgentModel(req.Model)
 		path = filepath.Join(piAgentDir(), "models.json")
-		res, err = applyPiConfig(path, base, key, modelID)
+		res, err = applyPiConfig(path, base, key, modelIDs)
 	case "aider":
-		modelID = s.requestedAgentModel(req.Model)
 		path = agentConfigPath(".aider.conf.yml")
 		res, err = applyAiderConfig(path, base, key, modelID)
 	case "goose":
-		modelID = s.requestedAgentModel(req.Model)
-		res, path, err = applyGooseConfig(gooseConfigDir(), base, key, modelID)
+		res, path, err = applyGooseConfig(gooseConfigDir(), base, key, modelIDs)
 	case "crush":
-		modelID = s.requestedAgentModel(req.Model)
 		path = xdgAgentConfigPath("crush", "crushrc")
-		res, err = applyCrushConfig(path, base, key, modelID)
+		res, err = applyCrushConfig(path, base, key, modelIDs)
 	case "kimi":
-		modelID = s.requestedAgentModel(req.Model)
 		path = filepath.Join(kimiCodeHome(), "config.toml")
-		res, err = applyKimiConfig(path, base, key, modelID)
+		res, err = applyKimiConfig(path, base, key, modelIDs)
 	case "qwen":
-		modelID = s.requestedAgentModel(req.Model)
 		path = agentConfigPath(".qwen", "settings.json")
-		res, err = applyQwenConfig(path, base, key, modelID)
+		res, err = applyQwenConfig(path, base, key, modelIDs)
 	case "continue":
-		modelID = s.requestedAgentModel(req.Model)
 		path = agentConfigPath(".continue", "config.yaml")
-		res, err = applyContinueConfig(path, base, key, modelID)
+		res, err = applyContinueConfig(path, base, key, modelIDs)
 	case "gemini":
-		modelID = s.requestedAgentModel(req.Model)
 		path = agentConfigPath(".gemini", ".env")
 		res, err = applyGeminiConfig(path, base, key, modelID)
 	default:
@@ -1317,7 +1452,7 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"applied": true, "path": res.Path, "backedUp": res.BackedUp,
 		"backupPath": res.BackupPath, "changed": res.Changed,
-		"modelsPath": modelsPath, "modelId": modelID,
+		"modelsPath": modelsPath, "modelId": modelID, "modelIds": modelIDs,
 	})
 }
 
