@@ -322,11 +322,11 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
             <span className="connect-step-num">{sourceCount > 0 ? <Check size={10} /> : "1"}</span>
             <span>添加来源</span>
           </div>
-          <div className={`connect-step ${selectedModel ? "done" : sourceCount > 0 ? "active" : ""}`}>
-            <span className="connect-step-num">{selectedModel ? <Check size={10} /> : "2"}</span>
+          <div className={`connect-step ${effectiveModel ? "done" : sourceCount > 0 ? "active" : ""}`}>
+            <span className="connect-step-num">{effectiveModel ? <Check size={10} /> : "2"}</span>
             <span>选择模型</span>
           </div>
-          <div className={`connect-step ${st.applied ? "done" : selectedModel || sourceCount > 0 ? "active" : ""}`}>
+          <div className={`connect-step ${st.applied ? "done" : effectiveModel || sourceCount > 0 ? "active" : ""}`}>
             <span className="connect-step-num">{st.applied ? <Check size={10} /> : "3"}</span>
             <span>一键接入</span>
           </div>
@@ -353,7 +353,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             {canWrite && (
               <button type="button" className="btn btn-sm" onClick={() => apply(cur.agent)} disabled={applying}>
-                {applying ? "写入中…" : st.applied ? "重新写入" : writeModels.length > 1 ? "一键写入所选模型" : "一键写入配置"}
+                {applying ? "写入中…" : st.applied ? "重新写入" : MULTI_MODEL_AGENTS.has(cur.agent) && writeModels.length > 1 ? "一键写入所选模型" : "一键写入配置"}
               </button>
             )}
             <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(cur.snippet, effectiveModel), setCopiedSnippet)}>
@@ -397,13 +397,13 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
                 {st.error && <span className="agent-status err">{st.error}</span>}
                 {canWrite ? (
                   <button type="button" className="btn btn-sm" disabled={applying} onClick={() => apply(s.agent)}>
-                    {applying ? "写入中…" : st.applied ? "重新写入" : writeModels.length > 1 ? "写入所选模型" : "写入配置"}
+                    {applying ? "写入中…" : st.applied ? "重新写入" : MULTI_MODEL_AGENTS.has(s.agent) && MULTI_MODEL_AGENTS.has(current.agent) && writeModels.length > 1 ? "写入所选模型" : "写入配置"}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => copyText(withSelectedModel(envText(s), selectedModel), setCopiedEnv)}
+                    onClick={() => copyText(withSelectedModel(envText(s), effectiveModel), setCopiedEnv)}
                   >
                     {copiedEnv ? <Check size={12} /> : <Copy size={12} />}
                     {copiedEnv ? "已复制" : "复制环境变量"}
@@ -421,7 +421,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   // Wizard step-3 variant
   const meta = metaFor(current)
   const st = stateFor(current)
-  const env = withSelectedModel(envText(current), selectedModel)
+  const env = withSelectedModel(envText(current), effectiveModel)
   const canWrite = APPLIABLE_AGENTS.has(current.agent)
 
   return (
@@ -479,7 +479,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
         {canWrite && (
           <button type="button" className="btn btn-sm" disabled={applying} onClick={() => apply(current.agent)}>
             <RefreshCw size={12} />
-            {applying ? "写入中…" : st.applied ? "重新写入" : writeModels.length > 1 ? "写入所选模型" : "写入配置"}
+            {applying ? "写入中…" : st.applied ? "重新写入" : MULTI_MODEL_AGENTS.has(current.agent) && writeModels.length > 1 ? "写入所选模型" : "写入配置"}
           </button>
         )}
       </div>

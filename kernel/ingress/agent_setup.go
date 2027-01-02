@@ -1423,6 +1423,10 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 	modelIDs := s.requestedAgentModels(req.Model, req.Models)
 	explicitModelSelection := strings.TrimSpace(req.Model) != "" || len(req.Models) > 0
 	modelID := modelIDs[0]
+	writeModelIDs := modelIDs
+	if req.Agent == "opencode" || req.Agent == "aider" || req.Agent == "gemini" {
+		writeModelIDs = modelIDs[:1]
+	}
 	var modelsRes agentcfg.Result
 	switch req.Agent {
 	case "claude":
@@ -1440,7 +1444,7 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		res, err = s.applyJSONEnvConfig(path, base, key, nil, buddyEnvVars(base, key), nil)
 		if err == nil {
-			modelsRes, err = upsertCustomModelsJSON(modelsPath, base, key, modelIDs)
+			modelsRes, err = upsertCustomModelsJSON(modelsPath, base, key, writeModelIDs)
 		}
 	case "workbuddy":
 		path = agentConfigPath(".workbuddy", "settings.json")
@@ -1466,31 +1470,31 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		res, err = s.applyJSONEnvConfig(path, base, key, nil, buddyEnvVars(base, key), cleanup)
 		if err == nil {
-			modelsRes, err = upsertCustomModelsJSON(modelsPath, base, key, modelIDs)
+			modelsRes, err = upsertCustomModelsJSON(modelsPath, base, key, writeModelIDs)
 		}
 	case "opencode":
 		path = opencodeConfigPath()
-		res, err = applyOpenCodeConfig(path, base, key, modelIDs)
+		res, err = applyOpenCodeConfig(path, base, key, writeModelIDs)
 	case "pi":
 		path = filepath.Join(piAgentDir(), "models.json")
-		res, err = applyPiConfig(path, base, key, modelIDs)
+		res, err = applyPiConfig(path, base, key, writeModelIDs)
 	case "aider":
 		path = agentConfigPath(".aider.conf.yml")
 		res, err = applyAiderConfig(path, base, key, modelID)
 	case "goose":
-		res, path, err = applyGooseConfig(gooseConfigDir(), base, key, modelIDs)
+		res, path, err = applyGooseConfig(gooseConfigDir(), base, key, writeModelIDs)
 	case "crush":
 		path = xdgAgentConfigPath("crush", "crushrc")
-		res, err = applyCrushConfig(path, base, key, modelIDs)
+		res, err = applyCrushConfig(path, base, key, writeModelIDs)
 	case "kimi":
 		path = filepath.Join(kimiCodeHome(), "config.toml")
-		res, err = applyKimiConfig(path, base, key, modelIDs)
+		res, err = applyKimiConfig(path, base, key, writeModelIDs)
 	case "qwen":
 		path = agentConfigPath(".qwen", "settings.json")
-		res, err = applyQwenConfig(path, base, key, modelIDs)
+		res, err = applyQwenConfig(path, base, key, writeModelIDs)
 	case "continue":
 		path = agentConfigPath(".continue", "config.yaml")
-		res, err = applyContinueConfig(path, base, key, modelIDs)
+		res, err = applyContinueConfig(path, base, key, writeModelIDs)
 	case "gemini":
 		path = agentConfigPath(".gemini", ".env")
 		res, err = applyGeminiConfig(path, base, key, modelID)
@@ -1511,10 +1515,16 @@ func (s *Server) handleApplyAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		res.Changed = settingsRes.Changed || modelsRes.Changed
 	}
+	responseModelID := modelID
+	responseModelIDs := writeModelIDs
+	if req.Agent == "claude" || req.Agent == "codex" {
+		responseModelID = ""
+		responseModelIDs = nil
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"applied": true, "path": res.Path, "backedUp": res.BackedUp,
 		"backupPath": res.BackupPath, "changed": res.Changed,
-		"modelsPath": modelsPath, "modelId": modelID, "modelIds": modelIDs,
+		"modelsPath": modelsPath, "modelId": responseModelID, "modelIds": responseModelIDs,
 	})
 }
 

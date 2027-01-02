@@ -283,7 +283,11 @@ func TestApplyAdditionalAgents(t *testing.T) {
 		if err := json.Unmarshal(res.Body.Bytes(), &applied); err != nil {
 			t.Fatal(err)
 		}
-		if applied.ModelID != "test-model" || len(applied.ModelIDs) != 2 {
+		wantCount := 2
+		if agent == "opencode" || agent == "aider" || agent == "gemini" {
+			wantCount = 1
+		}
+		if applied.ModelID != "test-model" || len(applied.ModelIDs) != wantCount {
 			t.Fatalf("apply %s returned wrong models: %+v", agent, applied)
 		}
 	}
@@ -298,7 +302,7 @@ func TestApplyAdditionalAgents(t *testing.T) {
 	}
 
 	opencode := read(opencodePath)
-	for _, want := range []string{`"theme": "dark"`, `"providers"`, `"polywire"`, `"baseURL": "http://127.0.0.1:4141/v1"`, `"model": "polywire/test-model"`, `"second-model"`} {
+	for _, want := range []string{`"theme": "dark"`, `"providers"`, `"polywire"`, `"baseURL": "http://127.0.0.1:4141/v1"`, `"model": "polywire/test-model"`, `"test-model"`} {
 		if !strings.Contains(opencode, want) {
 			t.Fatalf("opencode missing %q: %s", want, opencode)
 		}
