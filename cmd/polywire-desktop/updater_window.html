@@ -88,10 +88,8 @@ body {
 
 /* === Up-to-date compact layout ===
    Same hero shape as 发现新版本 (left-aligned icon + title + version
-   pill) but with the green check and a "this is the latest version" suffix
-   in the pill. The Go side resizes the window via WindowSizer to ~210px
-   tall when entering this state so the layout doesn't show a wasted
-   bottom half. No notes panel here. */
+   pill), but with the green check. The Go side keeps this state compact
+   so the layout doesn't show a wasted bottom half. No notes panel here. */
 .u__head { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .u__title {
   margin: 0;
@@ -108,8 +106,7 @@ body {
   flex-wrap: wrap;
 }
 .u__ver-from {
-  text-decoration: line-through;
-  color: var(--fg-faint);
+  color: var(--fg-dim);
 }
 .u__ver-arrow { color: var(--fg-faint); }
 .u__ver-to {
@@ -264,6 +261,9 @@ body {
   border-radius: var(--radius);
   font-size: 12.5px;
   flex: 0 0 auto;
+  max-height: 110px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 /* === Buttons === */
@@ -271,17 +271,21 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   flex: 0 0 auto;
+  flex-wrap: wrap;
 }
 .u__secondary-actions {
   display: flex;
   gap: 4px;
+  flex-wrap: wrap;
 }
 .u__primary-actions {
   display: flex;
   gap: 8px;
   margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .u__btn {
   font: inherit;
@@ -300,6 +304,10 @@ body {
 .u__btn:hover:not(:disabled) { background: var(--surface-2); }
 .u__btn:active:not(:disabled) { transform: scale(0.98); }
 .u__btn:disabled { opacity: 0.4; cursor: default; }
+.u__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .u__btn--ghost {
   border-color: transparent;
   background: transparent;
@@ -312,7 +320,7 @@ body {
   color: var(--accent-fg);
   border-color: transparent;
 }
-.u__btn--primary:hover:not(:disabled) { filter: brightness(1.08); }
+.u__btn--primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 .u__btn--primary:active:not(:disabled) { filter: brightness(0.94); }
 
 /* === State-driven visibility ===
@@ -334,8 +342,11 @@ body {
 /* Notes are block-flow content (markdown-rendered); never a flex container.
    No up-to-date entry — that state uses the compact centered-hero layout
    (see .u--up-to-date rules above) and renders no notes panel. */
-.u[data-state="available"] .u__notes[data-show~="available"],
-.u[data-state="ready"]     .u__notes[data-show~="ready"] {
+.u[data-state="available"]   .u__notes[data-show~="available"],
+.u[data-state="downloading"] .u__notes[data-show~="downloading"],
+.u[data-state="verifying"]   .u__notes[data-show~="verifying"],
+.u[data-state="installing"]  .u__notes[data-show~="installing"],
+.u[data-state="ready"]       .u__notes[data-show~="ready"] {
   display: block;
 }
 
@@ -349,6 +360,17 @@ body {
 
 /* The hero subtitle (version line) only appears when there's content for it */
 .u__subtitle:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .u__spinner::before,
+  .u__bar:indeterminate {
+    animation: none;
+  }
+  .u__btn,
+  .u__bar::-webkit-progress-value {
+    transition: none;
+  }
+}
 </style>
 </head>
 <body>
@@ -364,8 +386,8 @@ body {
   <!-- Checking / Verifying / Installing all share a spinner -->
   <div class="u__spinner" data-show="checking verifying installing" id="spinner-text">正在连接更新服务器…</div>
 
-  <!-- Release notes (Available + Ready + Up-to-date) -->
-  <div class="u__notes" data-show="available ready" id="notes"></div>
+  <!-- Release notes (available, progressive install states, ready) -->
+  <div class="u__notes" data-show="available downloading verifying installing ready" id="notes"></div>
 
   <!-- Download progress -->
   <div class="u__progress-box" data-show="downloading">
@@ -383,7 +405,7 @@ body {
   <!-- Up-to-Date state has no notes panel — the compact centered hero (.u--up-to-date) carries everything. -->
 
 
-  <footer class="u__footer">
+  <footer class="u__footer" data-show="available downloading ready error up-to-date">
     <div class="u__secondary-actions">
       <button class="u__btn u__btn--ghost" data-show="available" id="btn-skip" type="button">跳过此版本</button>
       <button class="u__btn u__btn--ghost" data-show="available" id="btn-remind" type="button">稍后提醒</button>
@@ -568,17 +590,23 @@ body {
     return s ? s + "/s" : "";
   }
 
+  function displayVersion(v) {
+    v = String(v || "").trim();
+    if (!v) return "";
+    return v.charAt(0).toLowerCase() === "v" ? v : "v" + v;
+  }
+
   function renderSubtitle(rel) {
     if (!rel) { els.subtitle.textContent = ""; return; }
     els.subtitle.innerHTML = "";
     if (currentVersion) {
-      var from = document.createElement("span"); from.className = "u__ver-from"; from.textContent = currentVersion;
+      var from = document.createElement("span"); from.className = "u__ver-from"; from.textContent = "当前 " + displayVersion(currentVersion);
       var arr  = document.createElement("span"); arr.className  = "u__ver-arrow"; arr.textContent  = "→";
       els.subtitle.appendChild(from);
       els.subtitle.appendChild(arr);
     }
     if (rel.version) {
-      var to = document.createElement("span"); to.className = "u__ver-to"; to.textContent = "v" + rel.version;
+      var to = document.createElement("span"); to.className = "u__ver-to"; to.textContent = displayVersion(rel.version);
       els.subtitle.appendChild(to);
     }
     var size = (rel.artifact && rel.artifact.size) || 0;
@@ -590,6 +618,11 @@ body {
 
   /* === State handlers === */
   function onCheckStarted() {
+    // A check-started event begins a new flow. Reset the monotone rank and
+    // latched error flag so Retry can actually leave the error state.
+    errored = false;
+    rank = 0;
+    currentRelease = null;
     if (!setState("checking")) return;
     els.title.textContent = "正在检查更新…";
     els.spinnerText.textContent = "正在连接更新服务器…";
@@ -613,7 +646,7 @@ body {
     if (currentVersion) {
       var v = document.createElement("span");
       v.className = "u__ver-to";
-      v.textContent = "v" + currentVersion;
+      v.textContent = displayVersion(currentVersion);
       els.subtitle.appendChild(v);
     }
   }
@@ -660,7 +693,10 @@ body {
     setState("error");
     els.title.textContent = "更新失败";
     var msg = (info && info.message) ? info.message : "发生未知错误。";
-    if (info && info.stage) msg = "阶段 " + info.stage + "：" + msg;
+    if (info && info.stage) {
+      var stages = { check: "检查", download: "下载", verify: "校验", install: "安装" };
+      msg = (stages[info.stage] || info.stage) + "阶段：" + msg;
+    }
     els.error.textContent = msg;
   }
 
@@ -686,7 +722,7 @@ body {
   if (els.btnRemind)  els.btnRemind.addEventListener ("click", function () { Events.Emit("wails:updater:user:remind"); });
   if (els.btnCancel)  els.btnCancel.addEventListener ("click", function () { Events.Emit("wails:updater:user:cancel"); });
   if (els.btnRestart) els.btnRestart.addEventListener("click", function () { Events.Emit("polywire:updater:restart"); });
-  if (els.btnRetry)   els.btnRetry.addEventListener  ("click", function () { Events.Emit("wails:updater:user:install"); });
+  if (els.btnRetry)   els.btnRetry.addEventListener  ("click", function () { Events.Emit("polywire:updater:retry"); });
 
   /* Wails queues ExecJS calls (including dispatchWailsEvent pushes) until
      the page invokes "wails:runtime:ready" — see HandleMessage in

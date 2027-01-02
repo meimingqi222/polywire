@@ -67,7 +67,9 @@ export function SettingsView({ meta, onChanged, advanced, themePref, onThemeChan
       setNotice({
         kind: "ok",
         text: st.updateAvailable
-          ? `发现新版本 ${st.latestVersion}；桌面端会自动提示下载安装，CLI 可运行 'polywire update --apply' 更新`
+          ? isDesktop
+            ? `发现新版本 ${st.latestVersion}；桌面端将弹出更新窗口，确认后才会下载安装`
+            : `发现新版本 ${st.latestVersion}；可运行 'polywire update --apply' 更新`
           : `当前版本 ${st.currentVersion} 已是最新`,
       })
     } catch (err) {

@@ -38,6 +38,9 @@ type ServerConfig struct {
 	StaticHandler  http.Handler // Optional go:embed SPA handler for `/`
 	GatewayControl GatewayControl
 	UpdateChecker  *update.Checker
+	// UpdateAvailableTrigger is notified non-blockingly when a desktop-mode
+	// manual update check finds a newer release.
+	UpdateAvailableTrigger chan<- struct{}
 }
 
 // Server exposes both the multi-protocol LLM Data Plane and the streamlined `/api/v1/*` Control Plane.
@@ -1108,6 +1111,12 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONError(w, http.StatusBadGateway, "update_error", err.Error())
 		return
+	}
+	if st.UpdateAvailable && flavor == "desktop" && s.cfg.UpdateAvailableTrigger != nil {
+		select {
+		case s.cfg.UpdateAvailableTrigger <- struct{}{}:
+		default:
+		}
 	}
 	writeJSON(w, http.StatusOK, st)
 }
