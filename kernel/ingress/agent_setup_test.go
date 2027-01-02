@@ -303,8 +303,8 @@ func TestApplyAdditionalAgents(t *testing.T) {
 			t.Fatalf("opencode missing %q: %s", want, opencode)
 		}
 	}
-	if strings.Contains(opencode, "user comment") {
-		t.Fatal("opencode output should be normalized JSON; original comments belong in backup")
+	if !strings.Contains(opencode, "user comment") {
+		t.Fatalf("opencode rewrite should preserve JSONC comments: %s", opencode)
 	}
 
 	pi := read(piPath)

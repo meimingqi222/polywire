@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/meimingqi222/polywire/kernel/agentcfg"
+	"github.com/tailscale/hujson"
 	"gopkg.in/yaml.v3"
 )
 
@@ -717,29 +718,90 @@ func writeYAMLObject(path string, obj map[string]any) (agentcfg.Result, error) {
 	return agentcfg.WriteAtomic(path, out)
 }
 
+func jsonPointerEscape(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
+}
+
 func applyOpenCodeConfig(path, base, key string, models []string) (agentcfg.Result, error) {
 	obj, err := readJSONCObject(path)
 	if err != nil {
 		return agentcfg.Result{}, err
 	}
-	providers := ensureJSONObject(obj, "providers")
-	pw := ensureJSONObject(providers, "polywire")
-	pw["name"] = "Polywire"
-	pw["package"] = "@opencode/ai/providers/openai-compatible"
-	settings := ensureJSONObject(pw, "settings")
-	settings["baseURL"] = strings.TrimRight(base, "/") + "/v1"
-	settings["apiKey"] = key
-	pw["discovery"] = map[string]any{"format": "openai"}
-	if len(models) > 0 {
-		modelEntries := ensureJSONObject(pw, "models")
-		for _, model := range models {
-			if _, exists := modelEntries[model]; !exists {
+	raw := mustReadFile(path)
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		providers := ensureJSONObject(obj, "providers")
+		pw := ensureJSONObject(providers, "polywire")
+		pw["name"] = "Polywire"
+		pw["package"] = "@opencode/ai/providers/openai-compatible"
+		settings := ensureJSONObject(pw, "settings")
+		settings["baseURL"] = strings.TrimRight(base, "/") + "/v1"
+		settings["apiKey"] = key
+		pw["discovery"] = map[string]any{"format": "openai"}
+		if len(models) > 0 {
+			modelEntries := ensureJSONObject(pw, "models")
+			for _, model := range models {
 				modelEntries[model] = map[string]any{"name": model}
 			}
+			obj["model"] = "polywire/" + models[0]
 		}
-		obj["model"] = "polywire/" + models[0]
+		return writeJSONObject(path, obj)
 	}
-	return writeJSONObject(path, obj)
+
+	isObject := func(v any) bool {
+		_, ok := v.(map[string]any)
+		return ok
+	}
+	ops := []map[string]any{}
+	add := func(path string, value any) {
+		ops = append(ops, map[string]any{"op": "add", "path": path, "value": value})
+	}
+	providers, _ := obj["providers"].(map[string]any)
+	if !isObject(obj["providers"]) {
+		add("/providers", map[string]any{})
+		providers = map[string]any{}
+	}
+	pw, _ := providers["polywire"].(map[string]any)
+	if !isObject(providers["polywire"]) {
+		add("/providers/polywire", map[string]any{})
+		pw = map[string]any{}
+	}
+	if !isObject(pw["settings"]) {
+		add("/providers/polywire/settings", map[string]any{})
+	}
+	baseURL := strings.TrimRight(base, "/") + "/v1"
+	add("/providers/polywire/name", "Polywire")
+	add("/providers/polywire/package", "@opencode/ai/providers/openai-compatible")
+	add("/providers/polywire/settings/baseURL", baseURL)
+	add("/providers/polywire/settings/apiKey", key)
+	add("/providers/polywire/discovery", map[string]any{"format": "openai"})
+	if len(models) > 0 {
+		modelEntries, _ := pw["models"].(map[string]any)
+		if !isObject(pw["models"]) {
+			add("/providers/polywire/models", map[string]any{})
+			modelEntries = map[string]any{}
+		}
+		for _, model := range models {
+			if _, exists := modelEntries[model]; !exists {
+				add("/providers/polywire/models/"+jsonPointerEscape(model), map[string]any{"name": model})
+			}
+		}
+		add("/model", "polywire/"+models[0])
+	}
+
+	parsed, err := hujson.Parse(raw)
+	if err != nil {
+		return agentcfg.Result{}, err
+	}
+	patch, err := json.Marshal(ops)
+	if err != nil {
+		return agentcfg.Result{}, err
+	}
+	if err := parsed.Patch(patch); err != nil {
+		return agentcfg.Result{}, err
+	}
+	parsed.Format()
+	out := strings.TrimRight(string(parsed.Pack()), " \t\r\n") + "\n"
+	return agentcfg.WriteAtomic(path, []byte(out))
 }
 
 func applyPiConfig(path, base, key string, models []string) (agentcfg.Result, error) {
