@@ -251,6 +251,12 @@ func UpsertTOMLSection(raw []byte, section, key, value string) ([]byte, bool, er
 	if err != nil {
 		return nil, false, err
 	}
+	return UpsertTOMLSectionLiteral(raw, section, key, string(enc))
+}
+
+// UpsertTOMLSectionLiteral is UpsertTOMLSection for an already-encoded TOML
+// scalar or array literal.
+func UpsertTOMLSectionLiteral(raw []byte, section, key, enc string) ([]byte, bool, error) {
 	lines := strings.Split(string(raw), "\n")
 	prefix := strings.ReplaceAll(key+"=", " ", "")
 	findKey := func(from, to int) (int, bool) {
@@ -267,7 +273,7 @@ func UpsertTOMLSection(raw []byte, section, key, value string) ([]byte, bool, er
 	}
 	replaceLine := func(i int) ([]byte, bool) {
 		indent := lines[i][:len(lines[i])-len(strings.TrimLeft(lines[i], " \t"))]
-		replacement := indent + key + " = " + string(enc)
+		replacement := indent + key + " = " + enc
 		if lines[i] == replacement {
 			return raw, false
 		}
@@ -293,7 +299,7 @@ func UpsertTOMLSection(raw []byte, section, key, value string) ([]byte, bool, er
 			insertAt--
 		}
 		updated := append([]string(nil), lines[:insertAt]...)
-		updated = append(updated, key+" = "+string(enc))
+		updated = append(updated, key+" = "+enc)
 		if insertAt < len(lines) && strings.TrimSpace(lines[insertAt]) != "" {
 			updated = append(updated, "")
 		}
@@ -324,10 +330,10 @@ func UpsertTOMLSection(raw []byte, section, key, value string) ([]byte, bool, er
 			insertAt--
 		}
 		updated := append([]string(nil), lines[:insertAt]...)
-		updated = append(updated, key+" = "+string(enc))
+		updated = append(updated, key+" = "+enc)
 		updated = append(updated, lines[insertAt:]...)
 		return []byte(strings.Join(updated, "\n")), true, nil
 	}
-	block := "\n" + header + "\n" + key + " = " + string(enc) + "\n"
+	block := "\n" + header + "\n" + key + " = " + enc + "\n"
 	return append(append([]byte(nil), raw...), []byte(block)...), true, nil
 }

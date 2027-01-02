@@ -8,10 +8,36 @@ const AGENT_META: Record<string, { name: string; letter: string; bg: string; col
   codex: { name: "Codex", letter: "O", bg: "rgba(0, 122, 255, 0.12)", color: "#0066d6", sub: "~/.codex/config.toml" },
   codebuddy: { name: "CodeBuddy", letter: "B", bg: "rgba(7, 193, 96, 0.14)", color: "#059669", sub: "~/.codebuddy/models.json" },
   workbuddy: { name: "WorkBuddy", letter: "W", bg: "rgba(37, 99, 235, 0.14)", color: "#1d4ed8", sub: "~/.workbuddy/models.json" },
-  openai: { name: "OpenAI SDK", letter: "S", bg: "rgba(120, 120, 128, 0.16)", color: "#515154", sub: "OPENAI_BASE_URL · OPENAI_API_KEY" },
+  opencode: { name: "OpenCode", letter: "O", bg: "rgba(14, 165, 233, 0.14)", color: "#0284c7", sub: "~/.config/opencode/opencode.json" },
+  pi: { name: "Pi", letter: "P", bg: "rgba(168, 85, 247, 0.14)", color: "#9333ea", sub: "~/.pi/agent/models.json" },
+  aider: { name: "Aider", letter: "A", bg: "rgba(245, 158, 11, 0.16)", color: "#b45309", sub: "~/.aider.conf.yml" },
+  goose: { name: "Goose", letter: "G", bg: "rgba(34, 197, 94, 0.14)", color: "#15803d", sub: "~/.config/goose/custom_providers" },
+  crush: { name: "Crush", letter: "R", bg: "rgba(236, 72, 153, 0.14)", color: "#be185d", sub: "~/.config/crush/crushrc" },
+  kimi: { name: "Kimi Code", letter: "K", bg: "rgba(79, 70, 229, 0.13)", color: "#4f46e5", sub: "~/.kimi-code/config.toml" },
+  qwen: { name: "Qwen Code", letter: "Q", bg: "rgba(6, 182, 212, 0.14)", color: "#0e7490", sub: "~/.qwen/settings.json" },
+  continue: { name: "Continue", letter: "N", bg: "rgba(100, 116, 139, 0.14)", color: "#475569", sub: "~/.continue/config.yaml" },
+  gemini: { name: "Gemini CLI", letter: "G", bg: "rgba(59, 130, 246, 0.14)", color: "#2563eb", sub: "~/.gemini/.env" },
+  openai: { name: "其他兼容工具", letter: "S", bg: "rgba(120, 120, 128, 0.16)", color: "#515154", sub: "OPENAI_BASE_URL · OPENAI_API_KEY" },
 }
 
-const APPLIABLE_AGENTS = new Set(["claude", "codex", "codebuddy", "workbuddy"])
+const APPLIABLE_AGENTS = new Set(["claude", "codex", "codebuddy", "workbuddy", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini"])
+const AGENT_ORDER = ["claude", "codex", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini", "codebuddy", "workbuddy", "openai"]
+
+function AgentPicker({ ordered, current, onChange }: { ordered: AgentSnippet[]; current: string; onChange: (agent: string) => void }) {
+  return (
+    <select
+      className="input"
+      value={current}
+      onChange={(e) => onChange(e.target.value)}
+      style={{ width: 138, height: 28, fontSize: 12, padding: "0 8px", flexShrink: 0 }}
+      aria-label="选择编码工具"
+    >
+      {ordered.map((s) => (
+        <option key={s.agent} value={s.agent}>{metaFor(s).name}</option>
+      ))}
+    </select>
+  )
+}
 
 function metaFor(s: AgentSnippet) {
   return (
@@ -31,6 +57,11 @@ function envText(s: AgentSnippet): string {
     .join("\n")
 }
 
+
+function withSelectedModel(text: string, model: string): string {
+  return model ? text.replaceAll("<模型>", model) : text
+}
+
 interface WriteState {
   applied: boolean
   backedUp: boolean
@@ -42,7 +73,7 @@ interface WriteState {
 interface Props {
   snippets?: AgentSnippet[]
   defaultAgent?: string
-  /** Model ID selected in the separate homepage model-ID card; used by WorkBuddy/CodeBuddy custom model writes. */
+  /** Model ID selected in the homepage model-ID card; written into agent provider configs. */
   selectedModel?: string
   /** Number of configured model sources, used by the compact three-step guide. */
   sourceCount?: number
@@ -78,7 +109,10 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   }, [snippetsProp])
 
   const ordered = useMemo(() => {
-    const rank = (a: string) => (a === "claude" ? 0 : a === "codex" ? 1 : a === "codebuddy" ? 2 : a === "workbuddy" ? 3 : 4)
+    const rank = (a: string) => {
+      const idx = AGENT_ORDER.indexOf(a)
+      return idx >= 0 ? idx : AGENT_ORDER.length
+    }
     return [...snippets].sort((a, b) => rank(a.agent) - rank(b.agent))
   }, [snippets])
 
@@ -179,21 +213,14 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           <h2 className="section-title" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
             接入编码工具
           </h2>
-          <div className="segmented segmented-sm">
-            {ordered.map((s) => (
-              <button
-                key={s.agent}
-                type="button"
-                className={`segmented-btn ${cur.agent === s.agent ? "active" : ""}`}
-                onClick={() => {
-                  setActiveAgent(s.agent)
-                  setCopiedSnippet(false)
-                }}
-              >
-                {metaFor(s).name}
-              </button>
-            ))}
-          </div>
+          <AgentPicker
+            ordered={ordered}
+            current={cur.agent}
+            onChange={(agent) => {
+              setActiveAgent(agent)
+              setCopiedSnippet(false)
+            }}
+          />
         </div>
         <div className="connect-steps" aria-label="接入步骤">
           <div className={`connect-step ${sourceCount > 0 ? "done" : "active"}`}>
@@ -210,7 +237,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           </div>
         </div>
         <pre className="code-block connect-code-block">
-          {cur.snippet}
+          {withSelectedModel(cur.snippet, selectedModel)}
         </pre>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 10, gap: 8 }}>
           <span
@@ -231,7 +258,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
                 {applying ? "写入中…" : st.applied ? "重新写入" : "一键写入配置"}
               </button>
             )}
-            <button type="button" className="btn btn-sm" onClick={() => copyText(cur.snippet, setCopiedSnippet)}>
+            <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(cur.snippet, selectedModel), setCopiedSnippet)}>
               {copiedSnippet ? <Check size={12} /> : <Copy size={12} />}
               {copiedSnippet ? "已复制" : "复制命令"}
             </button>
@@ -278,7 +305,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => copyText(envText(s), setCopiedEnv)}
+                    onClick={() => copyText(withSelectedModel(envText(s), selectedModel), setCopiedEnv)}
                   >
                     {copiedEnv ? <Check size={12} /> : <Copy size={12} />}
                     {copiedEnv ? "已复制" : "复制环境变量"}
@@ -296,7 +323,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   // Wizard step-3 variant
   const meta = metaFor(current)
   const st = stateFor(current)
-  const env = envText(current)
+  const env = withSelectedModel(envText(current), selectedModel)
   const canWrite = APPLIABLE_AGENTS.has(current.agent)
 
   return (
@@ -304,21 +331,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
       {keyInfoBlock}
       <div className="agent-panel-head">
         <span className="connect-section-label" style={{ margin: 0 }}>一键接入编码工具</span>
-        <div className="segmented segmented-sm">
-          {ordered.map((s) => {
-            const m = metaFor(s)
-            return (
-              <button
-                key={s.agent}
-                type="button"
-                className={`segmented-btn ${current.agent === s.agent ? "active" : ""}`}
-                onClick={() => setActiveAgent(s.agent)}
-              >
-                {m.name}
-              </button>
-            )
-          })}
-        </div>
+        <AgentPicker ordered={ordered} current={current.agent} onChange={setActiveAgent} />
       </div>
 
       <div className="agent-card">
@@ -357,7 +370,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
       </div>
 
       <div className="agent-card-actions">
-        <button type="button" className="btn btn-sm" onClick={() => copyText(current.snippet, setCopiedSnippet)}>
+        <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(current.snippet, selectedModel), setCopiedSnippet)}>
           {copiedSnippet ? <Check size={12} /> : <Copy size={12} />}
           {copiedSnippet ? "已复制命令" : "复制命令"}
         </button>
