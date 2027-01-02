@@ -19,10 +19,110 @@ import (
 	"github.com/meimingqi222/polywire/kernel/pluginbus"
 	"github.com/meimingqi222/polywire/kernel/security"
 	"github.com/meimingqi222/polywire/kernel/store"
+	"github.com/meimingqi222/polywire/kernel/update"
 	"github.com/meimingqi222/polywire/plugins/builtin"
 	"github.com/meimingqi222/polywire/proto/dialect"
 	"github.com/meimingqi222/polywire/proto/pipeline"
 )
+
+func TestUpdateCheckSignalsDesktopTrigger(t *testing.T) {
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{
+			"version":"0.2.0",
+			"notes":"test release",
+			"assets":[
+				{"name":"polywire-desktop-0.2.0-linux-amd64.tar.gz","url":"https://example.invalid/linux","size":10,"sha256":"abc"},
+				{"name":"polywire-desktop-0.2.0-windows-amd64.zip","url":"https://example.invalid/windows","size":10,"sha256":"abc"},
+				{"name":"Polywire-0.2.0-macos-universal2.zip","url":"https://example.invalid/mac","size":10,"sha256":"abc"}
+			]
+		}`)
+	}))
+	defer feed.Close()
+
+	trigger := make(chan struct{}, 1)
+	srv := ingress.NewServer(nil, ingress.ServerConfig{
+		Version: "0.1.0",
+		Mode:    "desktop",
+		DataDir: t.TempDir(),
+		Security: security.NewManager(security.Config{
+			Mode:     "desktop",
+			AdminKey: "sk-admin",
+		}),
+		UpdateChecker:          &update.Checker{FeedURL: feed.URL, Client: feed.Client()},
+		UpdateAvailableTrigger: trigger,
+	})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/update/check", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer sk-admin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	var st update.Status
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.UpdateAvailable {
+		t.Fatalf("expected updateAvailable, got %+v", st)
+	}
+	select {
+	case <-trigger:
+	case <-time.After(time.Second):
+		t.Fatal("expected desktop update trigger")
+	}
+}
+
+func TestUpdateCheckDoesNotSignalServerMode(t *testing.T) {
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"version":"0.2.0","assets":[{"name":"polywire-0.2.0-linux-amd64.tar.gz","url":"https://example.invalid/linux","size":10,"sha256":"abc"},{"name":"polywire-0.2.0-windows-amd64.tar.gz","url":"https://example.invalid/windows","size":10,"sha256":"abc"},{"name":"polywire-0.2.0-darwin-arm64.tar.gz","url":"https://example.invalid/mac","size":10,"sha256":"abc"},{"name":"polywire-0.2.0-darwin-amd64.tar.gz","url":"https://example.invalid/mac","size":10,"sha256":"abc"}]}`)
+	}))
+	defer feed.Close()
+
+	trigger := make(chan struct{}, 1)
+	srv := ingress.NewServer(nil, ingress.ServerConfig{
+		Version: "0.1.0",
+		Mode:    "server",
+		DataDir: t.TempDir(),
+		Security: security.NewManager(security.Config{
+			Mode:     "server",
+			AdminKey: "sk-admin",
+		}),
+		UpdateChecker:          &update.Checker{FeedURL: feed.URL, Client: feed.Client()},
+		UpdateAvailableTrigger: trigger,
+	})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/update/check", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer sk-admin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	select {
+	case <-trigger:
+		t.Fatal("server-mode update check must not signal desktop trigger")
+	default:
+	}
+}
 
 func TestControlPlaneAndDataPlaneEndToEnd(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

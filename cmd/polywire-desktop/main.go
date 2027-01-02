@@ -47,12 +47,14 @@ func main() {
 		return
 	}
 
+	updateAvailableTrigger := make(chan struct{}, 1)
 	gw, err := pwruntime.Start(context.Background(), pwruntime.Config{
-		Host:    *host,
-		Port:    *port,
-		DataDir: *dataDir,
-		Mode:    "desktop",
-		Version: desktopVersion,
+		Host:                   *host,
+		Port:                   *port,
+		DataDir:                *dataDir,
+		Mode:                   "desktop",
+		Version:                desktopVersion,
+		UpdateAvailableTrigger: updateAvailableTrigger,
 	})
 	if err != nil {
 		log.Fatalf("start polywire desktop kernel: %v", err)
@@ -83,21 +85,21 @@ func main() {
 	})
 
 	// Desktop self-update: silent startup check, then every 24 hours. When a
-	// newer release is found, Wails opens its updater window, downloads and
-	// verifies the desktop archive, and lets the user restart into it.
+	// newer release is found, the controller opens a consent prompt first;
+	// download/install starts only after the user clicks “安装更新”.
+	var updateCtl *desktopUpdateController
 	if err := app.Updater.Init(updater.Config{
 		CurrentVersion: desktopVersion,
 		Providers:      []updater.Provider{&polywireUpdateProvider{}},
-		Window: &updater.BuiltinWindow{
-			HTML: updaterWindowHTML,
-			Options: updater.WindowOptions{
-				Title: "Polywire 更新",
-			},
-		},
+		// The window is driven by desktopUpdateController so the user can
+		// confirm “安装更新” before any download starts.
+		Window: updater.WindowNone,
 	}); err != nil {
 		log.Printf("init updater: %v", err)
 	} else {
-		go autoCheckUpdates(updateCtx, app)
+		updateCtl = newDesktopUpdateController(app, updateCtx)
+		go autoCheckUpdates(updateCtx, updateCtl)
+		go watchUpdateAvailableTriggers(updateCtx, updateCtl, updateAvailableTrigger)
 	}
 	// Handle the updater window's Restart button ourselves so a helper/swap
 	// failure is shown in the window instead of being silently swallowed by
@@ -191,11 +193,9 @@ func main() {
 		openConsole()
 	})
 	menu.Add("检查更新").OnClick(func(_ *application.Context) {
-		go func() {
-			if err := app.Updater.CheckAndInstall(updateCtx); err != nil {
-				log.Printf("manual update check failed: %v", err)
-			}
-		}()
+		if updateCtl != nil {
+			updateCtl.check(updateCtx, true)
+		}
 	})
 	menu.Add(fmt.Sprintf("复制网关地址 (%s)", activeLocalURL())).OnClick(func(_ *application.Context) {
 		app.Clipboard.SetText(activeLocalURL())
@@ -232,7 +232,7 @@ func main() {
 	}
 }
 
-func autoCheckUpdates(ctx context.Context, app *application.App) {
+func autoCheckUpdates(ctx context.Context, updateCtl *desktopUpdateController) {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
 	for {
@@ -240,15 +240,19 @@ func autoCheckUpdates(ctx context.Context, app *application.App) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			rel, err := app.Updater.Check(ctx)
-			if err != nil {
-				log.Printf("update check failed: %v", err)
-			} else if rel != nil {
-				if err := app.Updater.CheckAndInstall(ctx); err != nil {
-					log.Printf("update install failed: %v", err)
-				}
-			}
+			updateCtl.check(ctx, false)
 			timer.Reset(24 * time.Hour)
+		}
+	}
+}
+
+func watchUpdateAvailableTriggers(ctx context.Context, updateCtl *desktopUpdateController, trigger <-chan struct{}) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-trigger:
+			updateCtl.check(ctx, true)
 		}
 	}
 }

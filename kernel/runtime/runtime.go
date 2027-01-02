@@ -40,6 +40,10 @@ type Config struct {
 	APIKey         string
 	AdminKey       string
 	MaxConcurrency int
+	// UpdateAvailableTrigger is signaled in desktop mode when an admin-initiated
+	// update check finds a newer release. The desktop shell owns the actual
+	// updater window; the kernel only uses this as a non-blocking notification.
+	UpdateAvailableTrigger chan<- struct{}
 }
 
 // DefaultDataDir returns the standard per-user Polywire data directory.
@@ -232,19 +236,20 @@ func Start(ctx context.Context, cfg Config) (*Gateway, error) {
 		secMgr:       secMgr,
 	}
 	srv := ingress.NewServer(engine, ingress.ServerConfig{
-		Version:        cfg.Version,
-		DataDir:        cfg.DataDir,
-		Mode:           cfg.Mode,
-		APIKey:         cfg.APIKey,
-		AdminKey:       cfg.AdminKey,
-		Supervisor:     sup,
-		Stats:          statsStore,
-		LogHub:         logHub,
-		Security:       secMgr,
-		RoutingGroups:  groupStore,
-		StaticHandler:  web.StaticHandler(),
-		GatewayControl: gw,
-		UpdateChecker:  update.NewChecker(),
+		Version:                cfg.Version,
+		DataDir:                cfg.DataDir,
+		Mode:                   cfg.Mode,
+		APIKey:                 cfg.APIKey,
+		AdminKey:               cfg.AdminKey,
+		Supervisor:             sup,
+		Stats:                  statsStore,
+		LogHub:                 logHub,
+		Security:               secMgr,
+		RoutingGroups:          groupStore,
+		StaticHandler:          web.StaticHandler(),
+		GatewayControl:         gw,
+		UpdateChecker:          update.NewChecker(),
+		UpdateAvailableTrigger: cfg.UpdateAvailableTrigger,
 	})
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
