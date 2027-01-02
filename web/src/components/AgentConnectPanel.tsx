@@ -8,10 +8,37 @@ const AGENT_META: Record<string, { name: string; letter: string; bg: string; col
   codex: { name: "Codex", letter: "O", bg: "rgba(0, 122, 255, 0.12)", color: "#0066d6", sub: "~/.codex/config.toml" },
   codebuddy: { name: "CodeBuddy", letter: "B", bg: "rgba(7, 193, 96, 0.14)", color: "#059669", sub: "~/.codebuddy/models.json" },
   workbuddy: { name: "WorkBuddy", letter: "W", bg: "rgba(37, 99, 235, 0.14)", color: "#1d4ed8", sub: "~/.workbuddy/models.json" },
-  openai: { name: "OpenAI SDK", letter: "S", bg: "rgba(120, 120, 128, 0.16)", color: "#515154", sub: "OPENAI_BASE_URL · OPENAI_API_KEY" },
+  opencode: { name: "OpenCode", letter: "O", bg: "rgba(14, 165, 233, 0.14)", color: "#0284c7", sub: "~/.config/opencode/opencode.json" },
+  pi: { name: "Pi", letter: "P", bg: "rgba(168, 85, 247, 0.14)", color: "#9333ea", sub: "~/.pi/agent/models.json" },
+  aider: { name: "Aider", letter: "A", bg: "rgba(245, 158, 11, 0.16)", color: "#b45309", sub: "~/.aider.conf.yml" },
+  goose: { name: "Goose", letter: "G", bg: "rgba(34, 197, 94, 0.14)", color: "#15803d", sub: "~/.config/goose/custom_providers" },
+  crush: { name: "Crush", letter: "R", bg: "rgba(236, 72, 153, 0.14)", color: "#be185d", sub: "~/.config/crush/crushrc" },
+  kimi: { name: "Kimi Code", letter: "K", bg: "rgba(79, 70, 229, 0.13)", color: "#4f46e5", sub: "~/.kimi-code/config.toml" },
+  qwen: { name: "Qwen Code", letter: "Q", bg: "rgba(6, 182, 212, 0.14)", color: "#0e7490", sub: "~/.qwen/settings.json" },
+  continue: { name: "Continue", letter: "N", bg: "rgba(100, 116, 139, 0.14)", color: "#475569", sub: "~/.continue/config.yaml" },
+  gemini: { name: "Gemini CLI", letter: "G", bg: "rgba(59, 130, 246, 0.14)", color: "#2563eb", sub: "~/.gemini/.env" },
+  openai: { name: "其他兼容工具", letter: "S", bg: "rgba(120, 120, 128, 0.16)", color: "#515154", sub: "OPENAI_BASE_URL · OPENAI_API_KEY" },
 }
 
-const APPLIABLE_AGENTS = new Set(["claude", "codex", "codebuddy", "workbuddy"])
+const APPLIABLE_AGENTS = new Set(["claude", "codex", "codebuddy", "workbuddy", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini"])
+const MULTI_MODEL_AGENTS = new Set(["codebuddy", "workbuddy", "pi", "goose", "crush", "kimi", "qwen", "continue"])
+const AGENT_ORDER = ["claude", "codex", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini", "codebuddy", "workbuddy", "openai"]
+
+function AgentPicker({ ordered, current, onChange }: { ordered: AgentSnippet[]; current: string; onChange: (agent: string) => void }) {
+  return (
+    <select
+      className="input"
+      value={current}
+      onChange={(e) => onChange(e.target.value)}
+      style={{ width: 138, height: 28, fontSize: 12, padding: "0 8px", flexShrink: 0 }}
+      aria-label="选择编码工具"
+    >
+      {ordered.map((s) => (
+        <option key={s.agent} value={s.agent}>{metaFor(s).name}</option>
+      ))}
+    </select>
+  )
+}
 
 function metaFor(s: AgentSnippet) {
   return (
@@ -31,18 +58,101 @@ function envText(s: AgentSnippet): string {
     .join("\n")
 }
 
+
+function withSelectedModel(text: string, model: string): string {
+  return model ? text.replaceAll("<模型>", model) : text
+}
+
 interface WriteState {
   applied: boolean
   backedUp: boolean
   path?: string
   modelId?: string
+  modelIds?: string[]
   error?: string
+}
+
+
+function uniqueStrings(items: string[]): string[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const v = item.trim()
+    if (!v || seen.has(v)) return false
+    seen.add(v)
+    return true
+  })
+}
+
+function WriteModelsPicker({
+  models,
+  defaultModel,
+  extraModels,
+  onChange,
+}: {
+  models: string[]
+  defaultModel: string
+  extraModels: string[]
+  onChange: (models: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const selected = new Set(uniqueStrings([defaultModel, ...extraModels]))
+  const count = selected.size
+  if (models.length <= 1) return null
+
+  const toggle = (id: string) => {
+    if (id === defaultModel) return
+    onChange(selected.has(id) ? extraModels.filter((m) => m !== id) : uniqueStrings([...extraModels, id]))
+  }
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span className="section-note" style={{ margin: 0, lineHeight: 1.4, minWidth: 0 }}>
+          {defaultModel ? (
+            <>默认写入 <span className="mono" style={{ wordBreak: "break-all" }}>{defaultModel}</span>{extraModels.length > 0 ? `，另选 ${extraModels.length} 个` : ""}</>
+          ) : (
+            "未选默认模型时，第一个勾选模型会作为默认模型"
+          )}
+        </span>
+        <button type="button" className="link-btn" style={{ flexShrink: 0 }} onClick={() => setOpen((v) => !v)}>
+          {open ? "收起模型" : `选择模型（${count}）`}
+        </button>
+      </div>
+      {open && (
+        <div style={{ marginTop: 7, padding: 8, border: "1px solid var(--border-subtle, #e5e5e5)", borderRadius: 8 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 6 }}>
+            <button type="button" className="link-btn" onClick={() => onChange(models.filter((id) => id !== defaultModel))}>全选</button>
+            <button type="button" className="link-btn" onClick={() => onChange([])}>清空额外</button>
+          </div>
+          <div className="model-chip-list" style={{ maxHeight: 112, overflowY: "auto" }}>
+            {models.map((id) => {
+              const active = selected.has(id)
+              const isDefault = id === defaultModel
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`btn btn-sm ${active ? "btn-primary" : ""}`}
+                  title={isDefault ? "默认模型，始终写入" : active ? "点击取消写入" : "点击一起写入"}
+                  onClick={() => toggle(id)}
+                >
+                  {active && <Check size={11} />}
+                  <span className="mono">{id}</span>
+                  {isDefault ? "默认" : ""}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 interface Props {
   snippets?: AgentSnippet[]
   defaultAgent?: string
-  /** Model ID selected in the separate homepage model-ID card; used by WorkBuddy/CodeBuddy custom model writes. */
+  /** Model ID selected in the homepage model-ID card; written into agent provider configs. */
   selectedModel?: string
   /** Number of configured model sources, used by the compact three-step guide. */
   sourceCount?: number
@@ -57,6 +167,8 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   const [copiedSnippet, setCopiedSnippet] = useState(false)
   const [applying, setApplying] = useState(false)
   const [writeStates, setWriteStates] = useState<Record<string, WriteState>>({})
+  const [availableModels, setAvailableModels] = useState<string[]>([])
+  const [extraModels, setExtraModels] = useState<string[]>([])
 
   const [authMeta, setAuthMeta] = useState<{ apiKey?: string; authRequired?: boolean; isLoopbackOnly?: boolean } | null>(null)
   const [keyCopied, setKeyCopied] = useState(false)
@@ -68,21 +180,36 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   }, [defaultAgent])
 
   useEffect(() => {
+    setExtraModels((prev) => prev.filter((id) => id !== selectedModel))
+  }, [selectedModel])
+
+  useEffect(() => {
     api
       .agentSnippets()
       .then((res) => {
         if (!snippetsProp) setFetchedSnippets(res.snippets || [])
         setAuthMeta({ apiKey: res.apiKey, authRequired: res.authRequired, isLoopbackOnly: res.isLoopbackOnly })
+        setAvailableModels(res.models || [])
       })
       .catch(() => {})
   }, [snippetsProp])
 
   const ordered = useMemo(() => {
-    const rank = (a: string) => (a === "claude" ? 0 : a === "codex" ? 1 : a === "codebuddy" ? 2 : a === "workbuddy" ? 3 : 4)
+    const rank = (a: string) => {
+      const idx = AGENT_ORDER.indexOf(a)
+      return idx >= 0 ? idx : AGENT_ORDER.length
+    }
     return [...snippets].sort((a, b) => rank(a.agent) - rank(b.agent))
   }, [snippets])
 
   const current = ordered.find((s) => s.agent === activeAgent) ?? ordered[0] ?? null
+  const selectableModels = useMemo(() => {
+    const base = uniqueStrings(availableModels)
+    if (selectedModel && !base.includes(selectedModel)) return [selectedModel, ...base]
+    return base
+  }, [availableModels, selectedModel])
+  const effectiveModel = selectedModel || selectableModels[0] || ""
+  const writeModels = useMemo(() => uniqueStrings([effectiveModel, ...extraModels]), [effectiveModel, extraModels])
 
   if (ordered.length === 0) {
     return <p className="section-note">正在读取 Agent 接入配置…</p>
@@ -101,10 +228,10 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   const apply = async (agent: string) => {
     setApplying(true)
     try {
-      const res = await api.applyAgent(agent, selectedModel || undefined)
+      const res = await api.applyAgent(agent, effectiveModel || undefined, writeModels)
       setWriteStates((prev) => ({
         ...prev,
-        [agent]: { applied: res.applied, backedUp: !!res.backedUp, path: res.path, modelId: res.modelId },
+        [agent]: { applied: res.applied, backedUp: !!res.backedUp, path: res.path, modelId: res.modelId, modelIds: res.modelIds },
       }))
     } catch (err) {
       setWriteStates((prev) => ({
@@ -168,7 +295,9 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
     const canWrite = APPLIABLE_AGENTS.has(cur.agent)
     const statusText = st.applied
       ? st.modelId
-        ? `已写入 · ${st.modelId}`
+        ? st.modelIds && st.modelIds.length > 1
+          ? `已写入 ${st.modelIds.length} 个模型 · 默认 ${st.modelId}`
+          : `已写入 · ${st.modelId}`
         : `已写入 ${st.path || cur.configPath || ""}${st.backedUp ? "（原文件已备份）" : ""}`
       : cur.applied
         ? `已接入 ${cur.configPath || ""}`
@@ -179,38 +308,34 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           <h2 className="section-title" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
             接入编码工具
           </h2>
-          <div className="segmented segmented-sm">
-            {ordered.map((s) => (
-              <button
-                key={s.agent}
-                type="button"
-                className={`segmented-btn ${cur.agent === s.agent ? "active" : ""}`}
-                onClick={() => {
-                  setActiveAgent(s.agent)
-                  setCopiedSnippet(false)
-                }}
-              >
-                {metaFor(s).name}
-              </button>
-            ))}
-          </div>
+          <AgentPicker
+            ordered={ordered}
+            current={cur.agent}
+            onChange={(agent) => {
+              setActiveAgent(agent)
+              setCopiedSnippet(false)
+            }}
+          />
         </div>
         <div className="connect-steps" aria-label="接入步骤">
           <div className={`connect-step ${sourceCount > 0 ? "done" : "active"}`}>
             <span className="connect-step-num">{sourceCount > 0 ? <Check size={10} /> : "1"}</span>
             <span>添加来源</span>
           </div>
-          <div className={`connect-step ${selectedModel ? "done" : sourceCount > 0 ? "active" : ""}`}>
-            <span className="connect-step-num">{selectedModel ? <Check size={10} /> : "2"}</span>
+          <div className={`connect-step ${effectiveModel ? "done" : sourceCount > 0 ? "active" : ""}`}>
+            <span className="connect-step-num">{effectiveModel ? <Check size={10} /> : "2"}</span>
             <span>选择模型</span>
           </div>
-          <div className={`connect-step ${st.applied ? "done" : selectedModel || sourceCount > 0 ? "active" : ""}`}>
+          <div className={`connect-step ${st.applied ? "done" : effectiveModel || sourceCount > 0 ? "active" : ""}`}>
             <span className="connect-step-num">{st.applied ? <Check size={10} /> : "3"}</span>
             <span>一键接入</span>
           </div>
         </div>
+        {MULTI_MODEL_AGENTS.has(cur.agent) && (
+          <WriteModelsPicker models={selectableModels} defaultModel={effectiveModel} extraModels={extraModels} onChange={setExtraModels} />
+        )}
         <pre className="code-block connect-code-block">
-          {cur.snippet}
+          {withSelectedModel(cur.snippet, effectiveModel)}
         </pre>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 10, gap: 8 }}>
           <span
@@ -228,10 +353,10 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             {canWrite && (
               <button type="button" className="btn btn-sm" onClick={() => apply(cur.agent)} disabled={applying}>
-                {applying ? "写入中…" : st.applied ? "重新写入" : "一键写入配置"}
+                {applying ? "写入中…" : st.applied ? "重新写入" : MULTI_MODEL_AGENTS.has(cur.agent) && writeModels.length > 1 ? "一键写入所选模型" : "一键写入配置"}
               </button>
             )}
-            <button type="button" className="btn btn-sm" onClick={() => copyText(cur.snippet, setCopiedSnippet)}>
+            <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(cur.snippet, effectiveModel), setCopiedSnippet)}>
               {copiedSnippet ? <Check size={12} /> : <Copy size={12} />}
               {copiedSnippet ? "已复制" : "复制命令"}
             </button>
@@ -266,19 +391,19 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
                 {st.applied && (
                   <span className="agent-status ok">
                     <CheckCircle2 size={13} />
-                    {st.modelId ? `已接入 · ${st.modelId}` : st.backedUp ? "已写入 · 原文件已备份" : "已接入"}
+                    {st.modelId ? (st.modelIds && st.modelIds.length > 1 ? `已接入 ${st.modelIds.length} 个模型` : `已接入 · ${st.modelId}`) : st.backedUp ? "已写入 · 原文件已备份" : "已接入"}
                   </span>
                 )}
                 {st.error && <span className="agent-status err">{st.error}</span>}
                 {canWrite ? (
                   <button type="button" className="btn btn-sm" disabled={applying} onClick={() => apply(s.agent)}>
-                    {applying ? "写入中…" : st.applied ? "重新写入" : "写入配置"}
+                    {applying ? "写入中…" : st.applied ? "重新写入" : MULTI_MODEL_AGENTS.has(s.agent) && MULTI_MODEL_AGENTS.has(current.agent) && writeModels.length > 1 ? "写入所选模型" : "写入配置"}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => copyText(envText(s), setCopiedEnv)}
+                    onClick={() => copyText(withSelectedModel(envText(s), effectiveModel), setCopiedEnv)}
                   >
                     {copiedEnv ? <Check size={12} /> : <Copy size={12} />}
                     {copiedEnv ? "已复制" : "复制环境变量"}
@@ -296,7 +421,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
   // Wizard step-3 variant
   const meta = metaFor(current)
   const st = stateFor(current)
-  const env = envText(current)
+  const env = withSelectedModel(envText(current), effectiveModel)
   const canWrite = APPLIABLE_AGENTS.has(current.agent)
 
   return (
@@ -304,21 +429,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
       {keyInfoBlock}
       <div className="agent-panel-head">
         <span className="connect-section-label" style={{ margin: 0 }}>一键接入编码工具</span>
-        <div className="segmented segmented-sm">
-          {ordered.map((s) => {
-            const m = metaFor(s)
-            return (
-              <button
-                key={s.agent}
-                type="button"
-                className={`segmented-btn ${current.agent === s.agent ? "active" : ""}`}
-                onClick={() => setActiveAgent(s.agent)}
-              >
-                {m.name}
-              </button>
-            )
-          })}
-        </div>
+        <AgentPicker ordered={ordered} current={current.agent} onChange={setActiveAgent} />
       </div>
 
       <div className="agent-card">
@@ -335,7 +446,7 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
           {st.applied ? (
             <span className="agent-status ok">
               <CheckCircle2 size={13} />
-              {st.modelId ? `已写入 · ${st.modelId}` : st.backedUp ? "已写入 · 原文件已备份" : "已写入"}
+              {st.modelId ? (st.modelIds && st.modelIds.length > 1 ? `已写入 ${st.modelIds.length} 个模型` : `已写入 · ${st.modelId}`) : st.backedUp ? "已写入 · 原文件已备份" : "已写入"}
             </span>
           ) : (
             <span className="agent-status muted">未写入</span>
@@ -356,15 +467,19 @@ export function AgentConnectPanel({ snippets: snippetsProp, defaultAgent, select
         </div>
       </div>
 
+      {MULTI_MODEL_AGENTS.has(current.agent) && (
+        <WriteModelsPicker models={selectableModels} defaultModel={effectiveModel} extraModels={extraModels} onChange={setExtraModels} />
+      )}
+
       <div className="agent-card-actions">
-        <button type="button" className="btn btn-sm" onClick={() => copyText(current.snippet, setCopiedSnippet)}>
+        <button type="button" className="btn btn-sm" onClick={() => copyText(withSelectedModel(current.snippet, effectiveModel), setCopiedSnippet)}>
           {copiedSnippet ? <Check size={12} /> : <Copy size={12} />}
           {copiedSnippet ? "已复制命令" : "复制命令"}
         </button>
         {canWrite && (
           <button type="button" className="btn btn-sm" disabled={applying} onClick={() => apply(current.agent)}>
             <RefreshCw size={12} />
-            {applying ? "写入中…" : st.applied ? "重新写入" : "写入配置"}
+            {applying ? "写入中…" : st.applied ? "重新写入" : MULTI_MODEL_AGENTS.has(current.agent) && writeModels.length > 1 ? "写入所选模型" : "写入配置"}
           </button>
         )}
       </div>

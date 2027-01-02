@@ -65,15 +65,19 @@ func TestAgentSetupLosslessAndAllAgents(t *testing.T) {
 	}
 	var snips struct {
 		Snippets []agentSnippet `json:"snippets"`
+		Models   []string       `json:"models"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &snips); err != nil {
 		t.Fatal(err)
+	}
+	if len(snips.Models) == 0 || snips.Models[0] != "test-model" {
+		t.Fatalf("snippets missing available models: %+v", snips.Models)
 	}
 	got := map[string]bool{}
 	for _, s := range snips.Snippets {
 		got[s.Agent] = true
 	}
-	for _, want := range []string{"claude", "codex", "codebuddy", "workbuddy", "openai"} {
+	for _, want := range []string{"claude", "codex", "codebuddy", "workbuddy", "opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini", "openai"} {
 		if !got[want] {
 			t.Fatalf("missing agent %q: %v", want, got)
 		}
@@ -189,7 +193,7 @@ func TestAgentSetupLosslessAndAllAgents(t *testing.T) {
 	}
 
 	// Explicit model selection from the homepage must be written instead of the auto-picked one.
-	selectReq := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"workbuddy","model":"chosen-model"}`))
+	selectReq := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"workbuddy","model":"chosen-model","models":["chosen-model","second-model"]}`))
 	selectRes := httptest.NewRecorder()
 	srv.ServeHTTP(selectRes, selectReq)
 	if selectRes.Code != http.StatusOK {
@@ -210,5 +214,200 @@ func TestAgentSetupLosslessAndAllAgents(t *testing.T) {
 	}
 	if !foundChosen {
 		t.Fatalf("WorkBuddy models.json did not use chosen model id: %s", string(wbModelsAfter2))
+	}
+	foundSecond := false
+	for _, m := range wbRoot2.Models {
+		if m["id"] == "second-model" && m["url"] == "http://127.0.0.1:4141/v1" && m["vendor"] == "Polywire" {
+			foundSecond = true
+		}
+	}
+	if !foundSecond {
+		t.Fatalf("WorkBuddy models.json did not write additional selected model: %s", string(wbModelsAfter2))
+	}
+}
+
+func TestApplyAdditionalAgents(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HOME", home)
+	xdg := filepath.Join(home, ".config")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	opencodePath := filepath.Join(xdg, "opencode", "opencode.jsonc")
+	write(opencodePath, "{\n  // user comment\n  \"theme\": \"dark\",\n  \"providers\": {},\n}\n")
+	piPath := filepath.Join(home, ".pi", "agent", "models.json")
+	write(piPath, `{"providers":{"other":{"baseUrl":"https://other.example/v1"}}}`)
+	aiderPath := filepath.Join(home, ".aider.conf.yml")
+	write(aiderPath, "# keep me\neditor: vim\n")
+	crushPath := filepath.Join(xdg, "crush", "crushrc")
+	write(crushPath, "# user config\noption theme dark\n")
+	kimiPath := filepath.Join(home, ".kimi-code", "config.toml")
+	write(kimiPath, "# kimi\n[other]\nfoo = \"bar\"\n")
+	qwenPath := filepath.Join(home, ".qwen", "settings.json")
+	write(qwenPath, `{"theme":"dark"}`)
+	continuePath := filepath.Join(home, ".continue", "config.yaml")
+	write(continuePath, "name: My Config\nversion: 1.0.0\nschema: v1\nmodels:\n  - name: Existing\n    provider: ollama\n    model: llama3\n")
+	geminiEnvPath := filepath.Join(home, ".gemini", ".env")
+	write(geminiEnvPath, "OTHER=value\n")
+	write(filepath.Join(home, ".gemini", "settings.json"), `{"theme":"dark"}`)
+
+	eng := dispatch.NewEngine(store.NewConnectionStore(""), pluginbus.NewRegistry(), nil)
+	eng.Store.Upsert(store.ProviderConnection{
+		ID: "conn-test", Enabled: true, Protocol: "openai-compatible",
+		Models:      []store.ModelMapping{{PublicID: "test-model", UpstreamID: "test-model", Endpoints: []string{"chat"}, Enabled: true}},
+		Credentials: []store.ApiCredential{{ID: "k1", Value: "sk-test", Enabled: true, Status: store.StatusReady}},
+	})
+	srv := NewServer(eng, ServerConfig{Mode: "desktop"})
+
+	for _, agent := range []string{"opencode", "pi", "aider", "goose", "crush", "kimi", "qwen", "continue", "gemini"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"`+agent+`","model":"test-model","models":["test-model","second-model"]}`))
+		res := httptest.NewRecorder()
+		srv.ServeHTTP(res, req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("apply %s: %d %s", agent, res.Code, res.Body.String())
+		}
+		var applied struct {
+			ModelID  string   `json:"modelId"`
+			ModelIDs []string `json:"modelIds"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &applied); err != nil {
+			t.Fatal(err)
+		}
+		wantCount := 2
+		if agent == "opencode" || agent == "aider" || agent == "gemini" {
+			wantCount = 1
+		}
+		if applied.ModelID != "test-model" || len(applied.ModelIDs) != wantCount {
+			t.Fatalf("apply %s returned wrong models: %+v", agent, applied)
+		}
+	}
+
+	read := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		return string(b)
+	}
+
+	opencode := read(opencodePath)
+	for _, want := range []string{`"theme": "dark"`, `"providers"`, `"polywire"`, `"baseURL": "http://127.0.0.1:4141/v1"`, `"model": "polywire/test-model"`, `"test-model"`} {
+		if !strings.Contains(opencode, want) {
+			t.Fatalf("opencode missing %q: %s", want, opencode)
+		}
+	}
+	if !strings.Contains(opencode, "user comment") {
+		t.Fatalf("opencode rewrite should preserve JSONC comments: %s", opencode)
+	}
+
+	pi := read(piPath)
+	for _, want := range []string{"other.example", `"polywire"`, `"api": "openai-completions"`, `"test-model"`, `"second-model"`} {
+		if !strings.Contains(pi, want) {
+			t.Fatalf("pi missing %q: %s", want, pi)
+		}
+	}
+
+	piSettings := read(filepath.Join(home, ".pi", "agent", "settings.json"))
+	if !strings.Contains(piSettings, `"defaultProvider": "polywire"`) || !strings.Contains(piSettings, `"defaultModel": "test-model"`) {
+		t.Fatalf("pi settings missing default model: %s", piSettings)
+	}
+
+	aider := read(aiderPath)
+	for _, want := range []string{"# keep me", "editor: vim", `openai-api-base: "http://127.0.0.1:4141/v1"`, `model: "openai/test-model"`} {
+		if !strings.Contains(aider, want) {
+			t.Fatalf("aider missing %q: %s", want, aider)
+		}
+	}
+
+	gooseProvider := read(filepath.Join(xdg, "goose", "custom_providers", "custom_polywire.json"))
+	for _, want := range []string{"custom_polywire", "http://127.0.0.1:4141/v1/chat/completions", "test-model", "second-model"} {
+		if !strings.Contains(gooseProvider, want) {
+			t.Fatalf("goose provider missing %q: %s", want, gooseProvider)
+		}
+	}
+	gooseConfig := read(filepath.Join(xdg, "goose", "config.yaml"))
+	if !strings.Contains(gooseConfig, `GOOSE_PROVIDER: "custom_polywire"`) || !strings.Contains(gooseConfig, `GOOSE_MODEL: "test-model"`) {
+		t.Fatalf("goose config missing defaults: %s", gooseConfig)
+	}
+	gooseSecrets := read(filepath.Join(xdg, "goose", "secrets.yaml"))
+	if !strings.Contains(gooseSecrets, "CUSTOM_POLYWIRE_API_KEY") {
+		t.Fatalf("goose secrets missing key: %s", gooseSecrets)
+	}
+
+	crush := read(crushPath)
+	for _, want := range []string{"# user config", "option theme dark", "# >>> polywire >>>", "provider add polywire", "model large 'polywire/test-model'", "model add 'polywire/second-model'"} {
+		if !strings.Contains(crush, want) {
+			t.Fatalf("crush missing %q: %s", want, crush)
+		}
+	}
+
+	kimi := read(kimiPath)
+	for _, want := range []string{"# kimi", "[other]", `default_model = "polywire/test-model"`, "[providers.polywire]", `base_url = "http://127.0.0.1:4141/v1"`, `[models."polywire/test-model"]`, `model = "test-model"`, `[models."polywire/second-model"]`, "max_context_size = 128000", `capabilities = ["tool_use"]`} {
+		if !strings.Contains(kimi, want) {
+			t.Fatalf("kimi missing %q: %s", want, kimi)
+		}
+	}
+
+	qwen := read(qwenPath)
+	for _, want := range []string{`"theme": "dark"`, `"modelProviders"`, `"baseUrl": "http://127.0.0.1:4141/v1"`, `"POLYWIRE_API_KEY"`, `"selectedType": "openai"`, `"second-model"`} {
+		if !strings.Contains(qwen, want) {
+			t.Fatalf("qwen missing %q: %s", want, qwen)
+		}
+	}
+
+	cont := read(continuePath)
+	for _, want := range []string{"name: My Config", "provider: ollama", "name: 'Polywire: test-model'", "provider: openai", "apiBase: http://127.0.0.1:4141/v1", "model: test-model", "useResponsesApi: false", "second-model"} {
+		if !strings.Contains(cont, want) {
+			t.Fatalf("continue missing %q: %s", want, cont)
+		}
+	}
+
+	geminiEnv := read(geminiEnvPath)
+	for _, want := range []string{"OTHER=value", "GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4141", "GEMINI_API_KEY=", "GEMINI_MODEL=test-model"} {
+		if !strings.Contains(geminiEnv, want) {
+			t.Fatalf("gemini env missing %q: %s", want, geminiEnv)
+		}
+	}
+	geminiSettings := read(filepath.Join(home, ".gemini", "settings.json"))
+	if !strings.Contains(geminiSettings, `"theme": "dark"`) || !strings.Contains(geminiSettings, `"selectedType": "gemini-api-key"`) {
+		t.Fatalf("gemini settings missing auth selection: %s", geminiSettings)
+	}
+
+	// Re-applying the executable Crush config must update the managed block rather
+	// than appending a duplicate one.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/client-setup/apply", strings.NewReader(`{"agent":"crush","model":"test-model"}`))
+	res := httptest.NewRecorder()
+	srv.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("reapply crush: %d %s", res.Code, res.Body.String())
+	}
+	crushAgain := read(crushPath)
+	if strings.Count(crushAgain, "# >>> polywire >>>") != 1 {
+		t.Fatalf("crush managed block duplicated: %s", crushAgain)
+	}
+	if !strings.Contains(crushAgain, "model add 'polywire/second-model'") {
+		t.Fatalf("crush rewrite dropped previously written additive model: %s", crushAgain)
+	}
+}
+
+func TestStripJSONC(t *testing.T) {
+	raw := []byte("{\n  // comment with https://example.com\n  \"url\": \"https://example.com//not-comment\",\n  /* block\n     comment */\n  \"arr\": [1,2,],\n}\n")
+	var out map[string]any
+	if err := json.Unmarshal(stripJSONC(raw), &out); err != nil {
+		t.Fatalf("strip jsonc: %v\n%s", err, string(stripJSONC(raw)))
+	}
+	if out["url"] != "https://example.com//not-comment" {
+		t.Fatalf("string content changed: %#v", out)
 	}
 }

@@ -5,6 +5,8 @@ go 1.26.0
 require (
 	github.com/coder/websocket v1.8.14
 	github.com/meimingqi222/polywire/proto v0.0.0
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
+	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )
 

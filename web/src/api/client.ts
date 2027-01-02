@@ -173,6 +173,7 @@ export const api = {
       apiKey?: string
       authRequired?: boolean
       isLoopbackOnly?: boolean
+      models?: string[]
     }>("/api/v1/client-snippets"),
   ensureLocalAPIKey: (rotate = false) =>
     request<{ apiKey: string }>("/api/v1/client-setup/api-key", {
@@ -181,10 +182,14 @@ export const api = {
     }),
   agentStatus: () =>
     request<{ claude: AgentStatusInfo; codex: AgentStatusInfo }>("/api/v1/client-setup/status"),
-  applyAgent: (agent: string, model?: string) =>
+  applyAgent: (agent: string, model?: string, models?: string[]) =>
     request<ApplyAgentResponse>("/api/v1/client-setup/apply", {
       method: "POST",
-      body: JSON.stringify(model ? { agent, model } : { agent }),
+      body: JSON.stringify({
+        agent,
+        ...(model ? { model } : {}),
+        ...(models && models.length > 0 ? { models } : {}),
+      }),
     }),
 
   listRoutingGroups: () => request<{ groups: RoutingGroup[] }>("/api/v1/routing-groups"),
